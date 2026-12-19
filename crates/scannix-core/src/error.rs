@@ -18,7 +18,7 @@ pub enum Error {
     GroupNotFound,
     #[error("{0}")]
     Invalid(String),
-    #[error("device error: {0}")]
+    #[error("{0}")]
     Device(String),
     #[error(transparent)]
     Io(#[from] std::io::Error),

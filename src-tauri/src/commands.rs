@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use scannix_core::Error;
-use scannix_core::model::{DuplexMode, GroupId, PageId, ScannerCapabilities, ScannerInfo};
-use scannix_core::scan::{self, Emit, ScanEvent, ScanOutcome, ScanRequest};
+use scannix_core::model::{DuplexMode, GroupId, PageId, ScanSettings, ScannerCapabilities, ScannerInfo, ScannerStatus};
+use scannix_core::scan::{self, Emit, Preview, ScanEvent, ScanOutcome, ScanRequest};
 use scannix_core::session::Session;
 use serde::Serialize;
 use tauri::State;
@@ -26,6 +26,8 @@ pub struct AppInfo {
     pub software_rendering: bool,
     /// Debug builds only: `SCANNIX_DEMO` names a scripted walkthrough for screenshots.
     pub demo: Option<String>,
+    /// Why USB scanners through SANE aren't available, if they aren't (Linux only).
+    pub sane_note: Option<String>,
 }
 
 /// How a call to `start_scan` / `continue_manual_duplex` ended.
@@ -44,7 +46,11 @@ pub fn app_info(app: tauri::AppHandle) -> AppInfo {
         || set("WEBKIT_DISABLE_COMPOSITING_MODE")
         || std::env::var("GSK_RENDERER").is_ok_and(|v| v == "cairo");
     let demo = if cfg!(debug_assertions) { std::env::var("SCANNIX_DEMO").ok() } else { None };
-    AppInfo { version: app.package_info().version.to_string(), software_rendering, demo }
+    #[cfg(target_os = "linux")]
+    let sane_note = scannix_core::backend::sane::SaneDiscovery::unavailable_reason();
+    #[cfg(not(target_os = "linux"))]
+    let sane_note = None;
+    AppInfo { version: app.package_info().version.to_string(), software_rendering, demo, sane_note }
 }
 
 #[tauri::command]
@@ -56,6 +62,55 @@ pub async fn list_scanners(state: State<'_, AppState>) -> CmdResult<Vec<ScannerI
 pub async fn scanner_capabilities(state: State<'_, AppState>, scanner_id: String) -> CmdResult<ScannerCapabilities> {
     let dev = state.registry.open(&scanner_id).await.map_err(msg)?;
     dev.capabilities().await.map_err(msg)
+}
+
+#[tauri::command]
+pub async fn scanner_status(state: State<'_, AppState>, scanner_id: String) -> CmdResult<ScannerStatus> {
+    let dev = state.registry.open(&scanner_id).await.map_err(msg)?;
+    Ok(dev.status().await.unwrap_or(ScannerStatus::Offline))
+}
+
+/// Find an eSCL scanner at an address the user typed and remember it.
+#[tauri::command]
+pub async fn add_scanner(state: State<'_, AppState>, address: String, allow_self_signed: bool) -> CmdResult<ScannerInfo> {
+    let info = state.escl.add_by_address(&address, allow_self_signed).await.map_err(msg)?;
+    // Refresh the registry so the new id opens without another search.
+    state.registry.discover_all().await;
+    Ok(info)
+}
+
+#[tauri::command]
+pub async fn remove_scanner(state: State<'_, AppState>, scanner_id: String) -> CmdResult<bool> {
+    state.escl.remove_saved(&scanner_id).map_err(msg)
+}
+
+/// Scanners added by address (the ones that can be forgotten, and re-added on Undo).
+#[tauri::command]
+pub fn saved_scanners(state: State<'_, AppState>) -> Vec<scannix_core::backend::escl::SavedScanner> {
+    state.escl.saved()
+}
+
+/// Low-resolution scan of the whole flatbed for choosing an area; served at
+/// `scannix://localhost/preview`.
+#[tauri::command]
+pub async fn preview_scan(
+    state: State<'_, AppState>,
+    scanner_id: String,
+    settings: ScanSettings,
+    on_event: Channel<ScanEvent>,
+) -> CmdResult<Option<Preview>> {
+    let cancel = state.begin_job()?;
+    let r = async {
+        let dev = state.registry.open(&scanner_id).await?;
+        scan::preview(&state.ctx.store, dev, &settings, cancel, emitter(on_event)).await
+    }
+    .await;
+    state.end_job();
+    match r {
+        Ok(p) => Ok(Some(p)),
+        Err(Error::Cancelled) => Ok(None),
+        Err(e) => Err(msg(e)),
+    }
 }
 
 #[tauri::command]

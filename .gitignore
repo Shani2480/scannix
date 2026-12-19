@@ -10,3 +10,4 @@ src-tauri/gen/schemas
 *.log
 .env
 .env.*
+tsconfig.tsbuildinfo

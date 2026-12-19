@@ -7,6 +7,7 @@ mod state;
 use std::sync::Arc;
 
 use scannix_core::backend::BackendRegistry;
+use scannix_core::backend::escl::{EsclDiscovery, EsclOptions};
 use scannix_core::backend::mock::{MockDiscovery, Timing};
 use scannix_core::scan::ScanContext;
 use scannix_core::session::SessionStore;
@@ -23,6 +24,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::app_info,
         commands::list_scanners,
         commands::scanner_capabilities,
+        commands::scanner_status,
+        commands::add_scanner,
+        commands::remove_scanner,
+        commands::saved_scanners,
+        commands::preview_scan,
         commands::get_session,
         commands::start_scan,
         commands::continue_manual_duplex,
@@ -73,10 +79,22 @@ pub fn run() {
             }
             let _ = store.collect_garbage(&session);
 
-            // Phase 1: the virtual scanners only. eSCL and SANE register here in Phase 2.
-            let registry = BackendRegistry::new().with(Arc::new(MockDiscovery::new(Timing::REALISTIC)));
+            // Network/USB scanners over eSCL everywhere; SANE on Linux; the virtual scanners
+            // always (listed last, for trying Scannix without hardware).
+            let config = app.path().app_config_dir()?;
+            // Debug demo runs (screenshots) never look at real devices: no mDNS, ipp-usb or SANE.
+            let demo = cfg!(debug_assertions) && std::env::var_os("SCANNIX_DEMO").is_some();
+            let opts = if demo { EsclOptions { mdns: false, ipp_usb: false, ..Default::default() } } else { EsclOptions::default() };
+            let escl = Arc::new(EsclDiscovery::new(opts, Some(config.join("scanners.json"))));
+            #[allow(unused_mut)]
+            let mut registry = BackendRegistry::new().with(escl.clone());
+            #[cfg(target_os = "linux")]
+            if !demo {
+                registry = registry.with(Arc::new(scannix_core::backend::sane::SaneDiscovery::new()));
+            }
+            let registry = registry.with(Arc::new(MockDiscovery::new(Timing::REALISTIC)));
 
-            app.manage(AppState::new(registry, ScanContext {
+            app.manage(AppState::new(registry, escl, ScanContext {
                 store,
                 session: Arc::new(tokio::sync::Mutex::new(session)),
             }));

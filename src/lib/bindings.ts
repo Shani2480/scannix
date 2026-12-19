@@ -11,6 +11,17 @@ export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
 	listScanners: (options?: InvokeOptions) => __TAURI_INVOKE<ScannerInfo[]>("list_scanners", undefined, options),
 	scannerCapabilities: (scannerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ScannerCapabilities>("scanner_capabilities", { scannerId }, options),
+	scannerStatus: (scannerId: string, options?: InvokeOptions) => __TAURI_INVOKE<ScannerStatus>("scanner_status", { scannerId }, options),
+	/** Find an eSCL scanner at an address the user typed and remember it. */
+	addScanner: (address: string, allowSelfSigned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<ScannerInfo>("add_scanner", { address, allowSelfSigned }, options),
+	removeScanner: (scannerId: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("remove_scanner", { scannerId }, options),
+	/** Scanners added by address (the ones that can be forgotten, and re-added on Undo). */
+	savedScanners: (options?: InvokeOptions) => __TAURI_INVOKE<SavedScanner[]>("saved_scanners", undefined, options),
+	/**
+	 * Low-resolution scan of the whole flatbed for choosing an area; served at
+	 * `scannix://localhost/preview`.
+	 */
+	previewScan: (scannerId: string, settings: ScanSettings, onEvent: Channel<ScanEvent>, options?: InvokeOptions) => __TAURI_INVOKE<Preview | null>("preview_scan", { scannerId, settings, onEvent }, options),
 	getSession: (options?: InvokeOptions) => __TAURI_INVOKE<Session>("get_session", undefined, options),
 	/** Scan with the given settings. Progress and session updates stream through `on_event`. */
 	startScan: (request: ScanRequest, onEvent: Channel<ScanEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ScanResult>("start_scan", { request, onEvent }, options),
@@ -74,6 +85,8 @@ export type AppInfo = {
 	softwareRendering: boolean,
 	/**  Debug builds only: `SCANNIX_DEMO` names a scripted walkthrough for screenshots. */
 	demo?: string | null,
+	/**  Why USB scanners through SANE aren't available, if they aren't (Linux only). */
+	saneNote?: string | null,
 };
 
 /**  Blank page detection settings. */
@@ -213,6 +226,27 @@ export type Point = {
 	y: number | null,
 };
 
+/**
+ *  Run one device job to the end. Each page is stored and measured, then handed to `place`:
+ *  A quick low-resolution look at the whole flatbed, for choosing an area. Not kept in the
+ *  session: written to `<sessions>/preview.jpg` (replaced by the next preview).
+ */
+export type Preview = {
+	widthPx: number,
+	heightPx: number,
+	/**  The bed area the image covers, in mm (the selection is measured against this). */
+	widthMm: number | null,
+	heightMm: number | null,
+};
+
+/**  A scanner added by address. */
+export type SavedScanner = {
+	id: string,
+	name: string,
+	baseUrl: string,
+	acceptInvalidCerts: boolean,
+};
+
 /**  A rectangle on the scan bed, measured from the top-left corner. */
 export type ScanArea = {
 	xMm: number | null,
@@ -272,6 +306,11 @@ export type ScannerInfo = {
 	/**  Host/URL for network scanners, device name for SANE; `None` for the mock. */
 	address?: string | null,
 	status: ScannerStatus,
+	/**
+	 *  Set when this is a second driver for a scanner already listed under that id
+	 *  (e.g. SANE and eSCL both seeing one USB scanner). Shown under "Other drivers".
+	 */
+	duplicateOf?: string | null,
 };
 
 /**  Live readiness of a scanner. */

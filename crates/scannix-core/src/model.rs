@@ -66,6 +66,9 @@ model! {
         /// Host/URL for network scanners, device name for SANE; `None` for the mock.
         pub address: Option<String>,
         pub status: ScannerStatus,
+        /// Set when this is a second driver for a scanner already listed under that id
+        /// (e.g. SANE and eSCL both seeing one USB scanner). Shown under "Other drivers".
+        pub duplicate_of: Option<String>,
     }
 
     /// Where the paper is.

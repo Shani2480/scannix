@@ -2,7 +2,8 @@
 //! [`ScannerDiscovery`] to list devices, [`ScannerDevice`] to describe and start scans, and
 //! [`ScanJob`] to stream pages. Everything above this module is transport-agnostic.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use image::DynamicImage;
@@ -11,7 +12,12 @@ use tokio_util::sync::CancellationToken;
 use crate::model::{ScanSettings, ScannerCapabilities, ScannerInfo, ScannerStatus, Side, Transport};
 use crate::{Error, Result};
 
+pub mod dedup;
+#[cfg(feature = "escl")]
+pub mod escl;
 pub mod mock;
+#[cfg(all(feature = "sane", target_os = "linux"))]
+pub mod sane;
 
 // Later platforms: same traits, thin adapters. Kept as compiled stubs so the shape is fixed now;
 // the app registers each only on its own OS.
@@ -68,6 +74,8 @@ pub trait ScanJob: Send {
 #[derive(Clone, Default)]
 pub struct BackendRegistry {
     backends: Vec<Arc<dyn ScannerDiscovery>>,
+    /// Which backend listed each device id last time (so opening doesn't rediscover).
+    owners: Arc<Mutex<HashMap<String, usize>>>,
 }
 
 impl BackendRegistry {
@@ -80,24 +88,39 @@ impl BackendRegistry {
         self
     }
 
-    /// Every device from every transport. A failing transport is logged and skipped.
+    /// Every device from every transport, asked in parallel, duplicates marked. A failing
+    /// transport is logged and skipped.
     pub async fn discover_all(&self) -> Vec<ScannerInfo> {
+        let results = futures_util::future::join_all(self.backends.iter().map(|b| b.discover())).await;
         let mut out = Vec::new();
-        for b in &self.backends {
-            match b.discover().await {
-                Ok(list) => out.extend(list),
+        let mut owners = HashMap::new();
+        for (i, (b, r)) in self.backends.iter().zip(results).enumerate() {
+            match r {
+                Ok(list) => {
+                    for d in &list {
+                        owners.insert(d.id.clone(), i);
+                    }
+                    out.extend(list);
+                }
                 Err(e) => tracing::warn!(transport = ?b.transport(), "discovery failed: {e}"),
             }
         }
+        *self.owners.lock().unwrap() = owners;
+        dedup::mark_duplicates(&mut out);
         out
     }
 
     pub async fn open(&self, id: &str) -> Result<Arc<dyn ScannerDevice>> {
-        for b in &self.backends {
-            if b.discover().await.map(|l| l.iter().any(|d| d.id == id)).unwrap_or(false) {
-                return b.open(id).await;
-            }
+        let owner = self.owners.lock().unwrap().get(id).copied();
+        if let Some(i) = owner {
+            return self.backends[i].open(id).await;
         }
-        Err(Error::ScannerNotFound(id.to_string()))
+        self.discover_all().await;
+        let owner = self.owners.lock().unwrap().get(id).copied();
+        match owner {
+            Some(i) => self.backends[i].open(id).await,
+            None => Err(Error::ScannerNotFound(id.to_string())),
+        }
     }
 }
+

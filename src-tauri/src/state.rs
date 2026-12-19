@@ -1,11 +1,16 @@
 use std::sync::Mutex;
 
+use std::sync::Arc;
+
 use scannix_core::backend::BackendRegistry;
+use scannix_core::backend::escl::EsclDiscovery;
 use scannix_core::scan::{PendingDuplex, ScanContext};
 use tokio_util::sync::CancellationToken;
 
 pub struct AppState {
     pub registry: BackendRegistry,
+    /// eSCL discovery, also used to add and forget scanners by address.
+    pub escl: Arc<EsclDiscovery>,
     pub ctx: ScanContext,
     /// Cancels the running scan, if any.
     pub job: Mutex<Option<CancellationToken>>,
@@ -14,8 +19,8 @@ pub struct AppState {
 }
 
 impl AppState {
-    pub fn new(registry: BackendRegistry, ctx: ScanContext) -> Self {
-        Self { registry, ctx, job: Mutex::new(None), pending: tokio::sync::Mutex::new(None) }
+    pub fn new(registry: BackendRegistry, escl: Arc<EsclDiscovery>, ctx: ScanContext) -> Self {
+        Self { registry, escl, ctx, job: Mutex::new(None), pending: tokio::sync::Mutex::new(None) }
     }
 
     /// Claim the scanner for a new job; fails if one is running.

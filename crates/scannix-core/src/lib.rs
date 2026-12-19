@@ -4,6 +4,7 @@
 //! lives behind the traits in [`backend`]; adding a platform means adding one adapter there.
 
 pub mod backend;
+pub mod config;
 pub mod duplex;
 pub mod error;
 pub mod grouping;

@@ -52,17 +52,27 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ Tests: 35 core tests (interleave, grouping, blank detection, session, mock, orchestrator) +
   release-notes/version test
 
-## Phase 2: Linux hardware
+## Phase 2: Linux hardware (v0.2.0)
 
-- ⬜ mDNS / DNS-SD discovery (`mdns-sd`) of `_uscan._tcp` / `_uscans._tcp`; optional WSD probe
-- ⬜ eSCL client (`reqwest` + `quick-xml`): capabilities, status polling, ScanJobs, NextDocument,
-  DELETE on cancel, duplex flag; XML parsing tests against recorded fixtures
-- ⬜ Add scanner by IP/hostname with endpoint probing and a self-signed TLS toggle; saved scanners
-  in `~/.config/scannix/scanners.json`
-- ⬜ SANE backend via `libloading` (app starts fine without libsane): devices, option mapping,
-  `sane_cancel`
-- ⬜ De-duplicate `ipp-usb` (localhost eSCL) vs SANE, prefer eSCL, let the user pick
-- ⬜ Preview scans (75–100 dpi) with area selection feeding `ScanSettings.area`
+- ✅ eSCL client (`reqwest` rustls + `quick-xml`): capabilities (platen / ADF simplex / ADF duplex,
+  discrete or ranged resolutions, colour modes, PNG over JPEG), status (incl. jam / hatch open),
+  ScanJobs → NextDocument with streamed progress, 503 retry, DELETE on cancel, feeder-empty
+- ✅ mDNS / DNS-SD discovery (`mdns-sd`) of `_uscan._tcp` / `_uscans._tcp` (TXT rs / ty / UUID, IPv4
+  first); `ipp-usb` probe on 127.0.0.1:60000–60007; merged by eSCL UUID
+- ✅ Add scanner by IP / host / URL (probes http, https, :8080, :9096, :60000), self-signed TLS toggle,
+  saved in `~/.config/scannix/scanners.json`, forget from the scanner menu
+- ✅ SANE backend via `libloading` (app starts fine without libsane): devices, option mapping (source /
+  mode / resolution / geometry, per-source caps), 1/8/16-bit gray, RGB and three-pass frames,
+  `sane_cancel` from another thread
+- ✅ Duplicates marked (`duplicate_of`): SANE twins of eSCL scanners go under "Other drivers"
+- ✅ `BackendRegistry` caches which backend owns each id; discovery runs all backends in parallel
+- ✅ Flatbed preview (lowest dpi ≥ 75, never added to the session) with drag/resize area selection
+  feeding `ScanSettings.area`; area chip in the inspector; Ctrl Shift Enter
+- ✅ Scanner status polling (8 s while idle and visible)
+- ✅ Tests: eSCL XML fixtures (made up), a fake eSCL server over HTTP (also
+  `cargo run -p scannix-core --example fake_escl`), SANE against SANE's `test` driver, dedup,
+  decoding; demo runs never touch real devices
+- ⏸ WSD (WS-Scan) discovery
 
 ## Phase 3: studio UI
 
@@ -95,7 +105,8 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 
 ## Known limits
 
-- Only the virtual scanners exist so far.
+- Tested against SANE's test driver and a fake eSCL scanner; not yet on real hardware.
+- The SANE backend serialises calls through one lock; two SANE scanners can't scan at the same time.
 - Rotation/crop edits, export and AI aren't built yet; the model and storage are ready for them.
 - WebKitGTK can't nest `backdrop-filter`: dialogs and menus inside frosted bars are drawn solid.
 - Deletes can't be undone yet (they ask first where it matters).

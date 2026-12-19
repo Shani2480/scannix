@@ -8,11 +8,15 @@ import {
   type GroupingRule,
   type InputSource,
   type PaperSize,
+  type Preview,
+  type SavedScanner,
+  type ScanArea,
   type ScanEvent,
   type ScanRequest,
   type ScanResult,
   type ScannerCapabilities,
   type ScannerInfo,
+  type ScannerStatus,
   type Session,
 } from "@/lib/bindings";
 import { plural } from "@/lib/utils";
@@ -68,6 +72,8 @@ function loadPrefs(): ScanPrefs {
 }
 
 export interface ScanProgress {
+  /** A flatbed preview rather than a real scan. */
+  preview?: boolean;
   pass: number;
   passes: number;
   page: number;
@@ -79,6 +85,19 @@ interface AppStore {
   softwareRendering: boolean;
   session: Session | null;
   scanners: ScannerInfo[];
+  /** A scanner search is running. */
+  discovering: boolean;
+  /** Scanners added by address (can be forgotten). */
+  saved: SavedScanner[];
+  /** Why SANE (USB) scanning is unavailable, if it is. */
+  saneNote: string | null;
+  /** The latest flatbed preview (kept after closing); `version` busts the image cache. */
+  preview: { info: Preview; version: number } | null;
+  /** The preview is on the canvas. */
+  previewOpen: boolean;
+  /** Area chosen on the preview, in mm; used for flatbed scans. */
+  area: ScanArea | null;
+  addScannerOpen: boolean;
   caps: ScannerCapabilities | null;
   prefs: ScanPrefs;
   selectedPage: string | null;
@@ -88,6 +107,17 @@ interface AppStore {
   setPref: <K extends keyof ScanPrefs>(key: K, value: ScanPrefs[K]) => void;
   init: () => Promise<void>;
   selectScanner: (id: string) => Promise<void>;
+  refreshScanners: () => Promise<void>;
+  /** Resolves false when the dialog was cancelled meanwhile. */
+  addScanner: (address: string, allowSelfSigned: boolean) => Promise<boolean>;
+  cancelAddScanner: () => void;
+  removeScanner: (id: string) => Promise<void>;
+  setAddScannerOpen: (open: boolean) => void;
+  pollStatus: () => Promise<void>;
+  previewScan: () => Promise<void>;
+  setArea: (area: ScanArea | null) => void;
+  closePreview: () => void;
+  showPreview: () => void;
   selectPage: (id: string | null) => void;
   scan: () => Promise<void>;
   continueDuplex: () => Promise<void>;
@@ -100,7 +130,12 @@ interface AppStore {
   deletePage: (id: string) => Promise<void>;
 }
 
-function buildRequest(p: ScanPrefs): ScanRequest {
+/** Real scanners first, then other drivers for the same scanner, then the virtual ones. */
+export function scannerRank(s: ScannerInfo) {
+  return s.transport === "mock" ? 2 : s.duplicateOf ? 1 : 0;
+}
+
+function buildRequest(p: ScanPrefs, area: ScanArea | null): ScanRequest {
   const duplex: DuplexMode =
     p.source === "adfDuplex"
       ? { kind: "hardware" }
@@ -116,7 +151,7 @@ function buildRequest(p: ScanPrefs): ScanRequest {
       dpi: p.dpi,
       colorMode: p.colorMode,
       paper: { kind: p.paper } as PaperSize,
-      area: null,
+      area: p.source === "flatbed" ? area : null,
       preview: false,
     },
     duplex,
@@ -124,6 +159,9 @@ function buildRequest(p: ScanPrefs): ScanRequest {
     grouping,
   };
 }
+
+/** Bumped on every add and on cancel, so a late answer to a cancelled add is ignored. */
+let addAttempt = 0;
 
 export const useApp = create<AppStore>((set, get) => {
   /** Channel that applies scan events to the store. */
@@ -174,6 +212,13 @@ export const useApp = create<AppStore>((set, get) => {
     softwareRendering: false,
     session: null,
     scanners: [],
+    discovering: false,
+    saved: [],
+    saneNote: null,
+    preview: null,
+    previewOpen: false,
+    area: null,
+    addScannerOpen: false,
     caps: null,
     prefs: loadPrefs(),
     selectedPage: null,
@@ -187,16 +232,116 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     init: async () => {
-      const [info, session, scanners] = await Promise.all([commands.appInfo(), commands.getSession(), commands.listScanners()]);
+      const [info, session] = await Promise.all([commands.appInfo(), commands.getSession()]);
       const firstKept = session.groups.flatMap((g) => g.pages).at(-1) ?? null;
-      set({ version: info.version, softwareRendering: info.softwareRendering, session, scanners, selectedPage: firstKept });
-      const { scannerId } = get().prefs;
-      const pick = scanners.find((s) => s.id === scannerId) ?? scanners[0];
-      if (pick) await get().selectScanner(pick.id);
+      set({ version: info.version, softwareRendering: info.softwareRendering, saneNote: info.saneNote, session, selectedPage: firstKept });
+      // The session shows at once; the network search takes a moment.
+      await get().refreshScanners();
       if (info.demo) void import("@/lib/demo").then((m) => m.runDemo(info.demo!));
     },
 
+    refreshScanners: async () => {
+      if (get().discovering) return;
+      set({ discovering: true });
+      try {
+        const [found, saved] = await Promise.all([commands.listScanners(), commands.savedScanners()]);
+        const scanners = [...found].sort((a, b) => scannerRank(a) - scannerRank(b));
+        set({ scanners, saved });
+        const { scannerId } = get().prefs;
+        const current = scanners.find((s) => s.id === scannerId);
+        // Keep the chosen scanner; otherwise prefer a real one over the virtual ones.
+        const pick = current ?? scanners[0];
+        if (pick && (pick.id !== scannerId || !get().caps)) await get().selectScanner(pick.id);
+      } finally {
+        set({ discovering: false });
+      }
+    },
+
+    addScanner: async (address, allowSelfSigned) => {
+      const attempt = ++addAttempt;
+      // Errors go back to the dialog, which shows them inline.
+      const info = await commands.addScanner(address, allowSelfSigned);
+      if (attempt !== addAttempt) {
+        // Cancelled while looking: don't keep a scanner the user walked away from.
+        if (!get().saved.some((s) => s.id === info.id)) await commands.removeScanner(info.id);
+        return false;
+      }
+      set({ addScannerOpen: false });
+      const [found, saved] = await Promise.all([commands.listScanners(), commands.savedScanners()]);
+      set({ scanners: [...found].sort((a, b) => scannerRank(a) - scannerRank(b)), saved });
+      await get().selectScanner(info.id);
+      toast.success(`${info.name} added`);
+      return true;
+    },
+
+    cancelAddScanner: () => {
+      addAttempt++;
+      set({ addScannerOpen: false });
+    },
+
+    removeScanner: async (id) => {
+      const record = get().saved.find((s) => s.id === id);
+      const name = get().scanners.find((s) => s.id === id)?.name ?? record?.name ?? "Scanner";
+      const wasCurrent = get().prefs.scannerId === id;
+      await commands.removeScanner(id);
+      if (wasCurrent) set({ caps: null });
+      set({ scanners: get().scanners.filter((s) => s.id !== id), saved: get().saved.filter((x) => x.id !== id) });
+      const next = wasCurrent ? get().scanners[0] : undefined;
+      if (next) await get().selectScanner(next.id);
+      toast(`${name} forgotten`, {
+        description: next ? `Now using ${next.name}.` : undefined,
+        action: record
+          ? { label: "Undo", onClick: () => void get().addScanner(record.baseUrl, record.acceptInvalidCerts).catch((e) => toast.error(String(e))) }
+          : undefined,
+      });
+    },
+
+    setAddScannerOpen: (open) => set({ addScannerOpen: open }),
+
+    pollStatus: async () => {
+      const { prefs, progress, scanners } = get();
+      if (progress || !prefs.scannerId) return;
+      const s = scanners.find((x) => x.id === prefs.scannerId);
+      if (!s || s.transport === "mock") return;
+      let status: ScannerStatus;
+      try {
+        status = await commands.scannerStatus(s.id);
+      } catch {
+        status = "offline";
+      }
+      if (status !== s.status) set({ scanners: get().scanners.map((x) => (x.id === s.id ? { ...x, status } : x)) });
+    },
+
+    previewScan: async () => {
+      const { prefs, progress, caps } = get();
+      if (progress || !prefs.scannerId || !caps?.sources.some((s) => s.source === "flatbed")) return;
+      set({ progress: { preview: true, pass: 1, passes: 1, page: 1, fraction: 0 } });
+      try {
+        const info = await commands.previewScan(prefs.scannerId, buildRequest(prefs, null).settings, channel());
+        set({ progress: null });
+        if (info) {
+          if (prefs.source !== "flatbed") get().setPref("source", "flatbed");
+          set({ preview: { info, version: Date.now() }, previewOpen: true, selectedPage: null });
+        }
+      } catch (e) {
+        set({ progress: null });
+        toast.error("The preview stopped", { description: String(e) });
+      }
+    },
+
+    setArea: (area) => set({ area }),
+
+    closePreview: () => set({ previewOpen: false }),
+
+    showPreview: () => {
+      if (get().preview) set({ previewOpen: true, selectedPage: null });
+    },
+
     selectScanner: async (id) => {
+      if (id !== get().prefs.scannerId) {
+        if (get().area) toast("Scan area cleared", { description: "The area belonged to the previous scanner's preview." });
+        set({ preview: null, previewOpen: false, area: null });
+      }
       get().setPref("scannerId", id);
       try {
         const caps = await commands.scannerCapabilities(id);
@@ -214,14 +359,14 @@ export const useApp = create<AppStore>((set, get) => {
       }
     },
 
-    selectPage: (id) => set({ selectedPage: id }),
+    selectPage: (id) => set(id ? { selectedPage: id, previewOpen: false } : { selectedPage: id }),
 
     scan: async () => {
       const { prefs, progress } = get();
       if (progress || !prefs.scannerId) return;
       set({ progress: { pass: 1, passes: 1, page: 1, fraction: 0 }, awaitingFlip: null });
       try {
-        report(await commands.startScan(buildRequest(prefs), channel()));
+        report(await commands.startScan(buildRequest(prefs, get().area), channel()));
       } catch (e) {
         fail(e);
       }

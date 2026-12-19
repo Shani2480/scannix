@@ -4,6 +4,7 @@ import type Konva from "konva";
 import { Maximize, Minus, Plus, ScanLine } from "lucide-react";
 import { pageUrl } from "@/lib/utils";
 import { useApp } from "@/store";
+import { PreviewCanvas } from "./PreviewCanvas";
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
@@ -75,7 +76,7 @@ function EmptyState() {
 }
 
 export function PageCanvas() {
-  const { session, selectedPage } = useApp();
+  const { session, selectedPage, preview, previewOpen } = useApp();
   const page = session?.pages.find((p) => p.id === selectedPage) ?? null;
   const img = useImage(page ? pageUrl(page.id, "view", page.edits.quarterTurns) : null);
   const box = useRef<HTMLDivElement>(null);
@@ -126,7 +127,8 @@ export function PageCanvas() {
 
   return (
     <main ref={box} className="viewport relative min-w-0 flex-1 overflow-hidden rounded-2xl border border-[var(--hairline)]">
-      {!page && <EmptyState />}
+      {!page && preview && previewOpen && <PreviewCanvas />}
+      {!page && !(preview && previewOpen) && <EmptyState />}
       {page && w > 0 && (
         <Stage
           ref={stage}

@@ -6,8 +6,14 @@ documents. Everything stays on your computer.
 
 ![Scannix with two documents scanned from the virtual duplex scanner](docs/screenshots/studio-light.png)
 
-> **Status: early (v0.1.0).** Works with the built-in virtual scanners. Network (eSCL/AirScan) and
-> USB (SANE) scanners come next. See [PLAN.md](PLAN.md).
+> **Status: early (v0.2.0).** Network scanners (eSCL / AirScan, found automatically or added by
+> address), USB scanners through `ipp-usb` or SANE, and built-in virtual scanners for trying it
+> without hardware. See [PLAN.md](PLAN.md).
+>
+> No scanner at hand? `cargo run -p scannix-core --example fake_escl` starts a pretend network
+> scanner on `127.0.0.1:8765`; add it with "Add by address…".
+
+![Flatbed preview with a scan area chosen around one photo](docs/screenshots/preview-dark.png)
 
 ## Features so far
 

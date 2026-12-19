@@ -135,6 +135,7 @@ impl ScannerDevice for MockScanner {
             transport: Transport::Mock,
             address: None,
             status: if self.busy.load(Ordering::Relaxed) { ScannerStatus::Processing } else { ScannerStatus::Idle },
+            duplicate_of: None,
         }
     }
 

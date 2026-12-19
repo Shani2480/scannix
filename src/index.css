@@ -3,7 +3,7 @@
 @import "@fontsource-variable/geist-mono";
 @import "@fontsource-variable/bricolage-grotesque";
 @import "./styles/tokens.css";
-@import "./styles/frosted.css";
+@import "./styles/frosted.css" layer(components);
 
 @custom-variant dark (&:is(.dark *));
 
@@ -207,6 +207,11 @@ select.field {
 }
 
 /* Modal dialogs: nearly solid so nothing behind competes with the text. */
+/* Menus use the UI text size (frosted.css leaves it to the page). */
+.menu {
+  font-size: 13px;
+}
+
 .dialog-card {
   background: var(--popover);
   /* No own blur: WebKitGTK paints a nested backdrop-filter from the unfiltered page. */

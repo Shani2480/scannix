@@ -147,6 +147,61 @@ pub async fn continue_manual_duplex(
 }
 
 /// Run one device job to the end. Each page is stored and measured, then handed to `place`:
+/// A quick low-resolution look at the whole flatbed, for choosing an area. Not kept in the
+/// session: written to `<sessions>/preview.jpg` (replaced by the next preview).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "specta", derive(specta::Type))]
+#[serde(rename_all = "camelCase")]
+pub struct Preview {
+    pub width_px: u32,
+    pub height_px: u32,
+    /// The bed area the image covers, in mm (the selection is measured against this).
+    pub width_mm: f32,
+    pub height_mm: f32,
+}
+
+pub const PREVIEW_FILE: &str = "preview.jpg";
+
+pub async fn preview(
+    store: &SessionStore,
+    device: Arc<dyn ScannerDevice>,
+    base: &ScanSettings,
+    cancel: CancellationToken,
+    emit: Emit,
+) -> Result<Preview> {
+    let caps = device.capabilities().await?;
+    let src = caps.source(InputSource::Flatbed).ok_or_else(|| Error::Unsupported("this scanner has no flatbed to preview".into()))?;
+    // The lowest resolution of at least 75 dpi, ideally ≤ 100.
+    let dpi = src.resolutions.iter().copied().filter(|d| *d >= 75).min().or(src.resolutions.first().copied()).unwrap_or(75);
+    let color_mode = if src.color_modes.contains(&ColorMode::Color) { ColorMode::Color } else { base.color_mode };
+    let settings = ScanSettings { source: InputSource::Flatbed, dpi, color_mode, paper: PaperSize::Auto, area: None, preview: true };
+    let mut job = device.start_job(&settings).await?;
+    let emit_p = emit.clone();
+    let mut progress = move |f: f32| emit_p(ScanEvent::PageProgress { page: 1, fraction: f });
+    let raw = match job.next_page(&cancel, &mut progress).await {
+        Ok(Some(r)) => r,
+        Ok(None) => return Err(Error::Device("the scanner sent no preview".into())),
+        Err(e) => {
+            let _ = job.cancel().await;
+            emit(if matches!(e, Error::Cancelled) { ScanEvent::Cancelled } else { ScanEvent::Failed { message: e.to_string() } });
+            return Err(e);
+        }
+    };
+    let _ = job.cancel().await;
+    let path = store.root().join(PREVIEW_FILE);
+    let (w, h) = (raw.image.width(), raw.image.height());
+    let dpi = raw.dpi as f32;
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        let img = crate::imaging::fit_within(&raw.image, 1600);
+        img.to_rgb8().save_with_format(&path, image::ImageFormat::Jpeg)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| Error::Device(e.to_string()))??;
+    Ok(Preview { width_px: w, height_px: h, width_mm: w as f32 / dpi * 25.4, height_mm: h as f32 / dpi * 25.4 })
+}
+
 /// `Some(placement)` adds it to the session right away (live), `None` holds it and returns it.
 #[allow(clippy::too_many_arguments)]
 async fn scan_pass(
@@ -297,6 +352,17 @@ mod tests {
         let ev = f.events.lock().unwrap();
         assert!(ev.iter().any(|e| matches!(e, ScanEvent::PageProgress { .. })));
         assert!(matches!(ev.last(), Some(ScanEvent::Finished { kept: 7, skipped: 3 })));
+    }
+
+    #[tokio::test]
+    async fn preview_covers_the_bed_and_leaves_the_session_alone() {
+        let f = fixture();
+        let dev = f.mock.open(DUO_ID).await.unwrap();
+        let p = preview(&f.ctx.store, dev, &ScanSettings::default(), CancellationToken::new(), f.emit()).await.unwrap();
+        // 75 dpi, whole 216 × 297 mm bed.
+        assert!((p.width_mm - 216.0).abs() < 1.0 && (p.height_mm - 297.0).abs() < 1.0, "{p:?}");
+        assert!(f.ctx.store.root().join(PREVIEW_FILE).exists());
+        assert_eq!(shape(&f.ctx).await, (vec![0], 0));
     }
 
     #[tokio::test]

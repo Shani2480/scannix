@@ -1,10 +1,54 @@
-import { Layers, ScanLine, Settings2, SlidersHorizontal, Square, StopCircle } from "lucide-react";
+import { Crop, Eye, Layers, RefreshCw, ScanLine, Settings2, SlidersHorizontal, Square, StopCircle, X } from "lucide-react";
 import type { ColorMode, InputSource } from "@/lib/bindings";
 import { cn } from "@/lib/utils";
 import { useApp, type GroupingKind, type PaperKind } from "@/store";
 import { Card, SegTrack, SettingRow, Slider, Switch } from "./controls";
 
 const SOURCE_LABEL: Record<InputSource, string> = { flatbed: "Glass", adf: "Feeder", adfDuplex: "Two-sided" };
+
+const mm = (v: number | null) => Math.round(v ?? 0);
+
+/** Flatbed only: a quick preview to choose part of the glass. */
+function PreviewRow() {
+  const { previewScan, showPreview, progress, area, setArea, preview, previewOpen } = useApp();
+  const canShow = !!preview && !previewOpen;
+  const btn =
+    "flex h-8 items-center gap-1.5 rounded-lg border border-[var(--hairline)] px-3 text-[12.5px] transition-colors hover:bg-signal-soft disabled:opacity-50";
+  return (
+    <div className="grid gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => (canShow ? showPreview() : void previewScan())}
+          disabled={!!progress}
+          title={canShow ? "Show the last preview" : "Preview the glass (Ctrl Shift ↵)"}
+          className={btn}
+        >
+          <Eye className="size-3.5 text-muted-foreground" /> {canShow ? "Show preview" : "Preview"}
+        </button>
+        {preview && (
+          <button type="button" onClick={() => void previewScan()} disabled={!!progress} title="Preview again (Ctrl Shift ↵)" aria-label="Preview again" className={cn(btn, "px-2")}>
+            <RefreshCw className="size-3.5 text-muted-foreground" />
+          </button>
+        )}
+        {!preview && <kbd className="font-mono text-[10.5px] text-muted-foreground">Ctrl ⇧ ↵</kbd>}
+      </div>
+      {area ? (
+        <span className="animate-fade flex h-7 w-fit max-w-full items-center gap-1.5 rounded-full bg-signal-soft pr-1 pl-2.5 text-[11.5px]">
+          <Crop className="size-3 shrink-0 text-signal" aria-hidden />
+          <span className="whitespace-nowrap">
+            Scans only <span className="font-mono tabular-nums">{mm(area.widthMm)}×{mm(area.heightMm)} mm</span>
+          </span>
+          <button type="button" aria-label="Use the whole glass" title="Use the whole glass" onClick={() => setArea(null)} className="grid size-5 shrink-0 place-items-center rounded-full hover:bg-foreground/10">
+            <X className="size-3" />
+          </button>
+        </span>
+      ) : (
+        <span className="text-[11.5px] leading-snug text-muted-foreground">Preview to scan only part of the glass, such as one photo.</span>
+      )}
+    </div>
+  );
+}
 
 function SourceCard() {
   const { caps, prefs, setPref } = useApp();
@@ -22,7 +66,8 @@ function SourceCard() {
           title: has(s) ? undefined : "This scanner can't turn pages itself.",
         }))}
       />
-      {caps && !has("adfDuplex") && has("adf") && (
+      {prefs.source === "flatbed" && has("flatbed") && <PreviewRow />}
+      {caps && !has("adfDuplex") && has("adf") && prefs.source !== "flatbed" && (
         <small className="text-[11.5px] leading-snug text-muted-foreground">
           This scanner can't turn pages itself. Choose Feeder and switch on two-sided scanning to do it in two passes.
         </small>
@@ -96,6 +141,7 @@ function BatchCard() {
 }
 
 function QualityCard() {
+  const area = useApp((s) => (s.prefs.source === "flatbed" ? s.area : null));
   const { caps, prefs, setPref } = useApp();
   const src = caps?.sources.find((s) => s.source === prefs.source);
   const dpis = (src?.resolutions ?? [150, 300, 600]).filter((d) => d >= 150).slice(0, 4);
@@ -123,7 +169,15 @@ function QualityCard() {
         <label className="text-[11.5px] text-muted-foreground" htmlFor="paper">
           Paper size
         </label>
-        <select id="paper" className="field" value={prefs.paper} onChange={(e) => setPref("paper", e.target.value as PaperKind)}>
+        <select
+          id="paper"
+          className="field disabled:opacity-60"
+          value={area ? "area" : prefs.paper}
+          disabled={!!area}
+          title={area ? "The area chosen on the preview decides the size" : undefined}
+          onChange={(e) => setPref("paper", e.target.value as PaperKind)}
+        >
+          {area && <option value="area">Preview area · {mm(area.widthMm)} × {mm(area.heightMm)} mm</option>}
           <option value="auto">Auto (whole area)</option>
           <option value="a4">A4 · 210 × 297 mm</option>
           <option value="a5">A5 · 148 × 210 mm</option>
@@ -137,14 +191,15 @@ function QualityCard() {
 
 function ScanFooter() {
   const { progress, scan, cancel, prefs, caps } = useApp();
+  const area = useApp((s) => (s.prefs.source === "flatbed" ? s.area : null));
   const ready = !!prefs.scannerId && !!caps;
   if (progress) {
     const pct = Math.max(2, Math.round(progress.fraction * 100));
     return (
       <div className="glass-card animate-fade grid gap-2.5 p-3.5" aria-live="polite">
         <div className="flex items-baseline gap-2">
-          <span className="eyebrow">{progress.passes > 1 ? `Pass ${progress.pass} of ${progress.passes}` : "Scanning"}</span>
-          <span className="ml-auto font-heading text-xl font-semibold tabular-nums">Page {progress.page}</span>
+          <span className="eyebrow">{progress.preview ? "Previewing" : progress.passes > 1 ? `Pass ${progress.pass} of ${progress.passes}` : "Scanning"}</span>
+          {!progress.preview && <span className="ml-auto font-heading text-xl font-semibold tabular-nums">Page {progress.page}</span>}
         </div>
         <div className="relative h-1.5 overflow-hidden rounded-full bg-foreground/[.08]">
           <div className="h-full rounded-full bg-signal transition-[width] duration-300 ease-out" style={{ width: `${pct}%` }} />
@@ -157,7 +212,7 @@ function ScanFooter() {
         >
           <StopCircle className="size-4" /> Stop
         </button>
-        <p className="text-center text-[11px] text-muted-foreground">Pages already scanned are kept.</p>
+        <p className="text-center text-[11px] text-muted-foreground">{progress.preview ? "A preview is never added to your pages." : "Pages already scanned are kept."}</p>
       </div>
     );
   }
@@ -172,6 +227,7 @@ function ScanFooter() {
       )}
     >
       <ScanLine className="size-5" /> Scan
+      {area && <span className="text-[12px] font-normal opacity-85">· {mm(area.widthMm)}×{mm(area.heightMm)} mm</span>}
       <kbd className="ml-1 rounded-[4px] bg-black/15 px-1.5 py-px font-mono text-[10.5px] font-normal">Ctrl ↵</kbd>
     </button>
   );

@@ -7,7 +7,11 @@ license.workspace = true
 authors.workspace = true
 
 [features]
-default = []
+default = ["escl", "sane"]
+# Driverless network scanning (eSCL / AirScan / Mopria) with mDNS discovery. Works on every platform.
+escl = ["dep:reqwest", "dep:quick-xml", "dep:mdns-sd", "dep:bytes"]
+# Linux SANE, loaded at run time with libloading (the app starts fine without libsane).
+sane = ["dep:libloading"]
 # Derive specta::Type on the domain model so the Tauri shell can generate TypeScript bindings.
 specta = ["dep:specta"]
 
@@ -24,6 +28,14 @@ tokio.workspace = true
 tokio-util.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+reqwest = { workspace = true, optional = true }
+quick-xml = { workspace = true, optional = true }
+mdns-sd = { workspace = true, optional = true }
+futures-util.workspace = true
+bytes = { workspace = true, optional = true }
+libloading = { workspace = true, optional = true }
 
 [dev-dependencies]
+axum = "0.8"
+tokio = { workspace = true, features = ["signal", "net"] }
 tempfile = "3"

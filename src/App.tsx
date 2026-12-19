@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Toaster } from "sonner";
 import { commands } from "@/lib/bindings";
 import { useApp } from "@/store";
+import { AddScannerDialog } from "@/components/AddScannerDialog";
 import { FlipDialog } from "@/components/FlipDialog";
 import { GroupsSidebar } from "@/components/GroupsSidebar";
 import { Header } from "@/components/Header";
@@ -26,12 +27,25 @@ function useAppearance() {
   }, [glass, softwareRendering]);
 }
 
+/** Keep the chosen scanner's status dot honest (paper jam, offline…) while idle. */
+function useStatusPolling() {
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "visible") void useApp.getState().pollStatus();
+    }, 8000);
+    return () => window.clearInterval(id);
+  }, []);
+}
+
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useApp.getState();
-      if ((e.target as HTMLElement).closest("input, select, textarea") || s.awaitingFlip !== null) return;
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.shiftKey) {
+      if ((e.target as HTMLElement).closest("input, select, textarea") || s.awaitingFlip !== null || s.addScannerOpen) return;
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && e.shiftKey) {
+        e.preventDefault();
+        void s.previewScan();
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
         void s.scan();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "g") {
@@ -39,6 +53,8 @@ function useShortcuts() {
         void s.edit(() => commands.createGroup(null));
       } else if (e.key === "Escape" && s.progress) {
         s.cancel();
+      } else if (e.key === "Escape" && s.previewOpen) {
+        s.closePreview();
       } else if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "ArrowRight" || e.key === "ArrowDown" || e.key === "PageDown")) {
         e.preventDefault();
         s.stepPage(1);
@@ -62,6 +78,7 @@ export default function App() {
   }, [init]);
   useAppearance();
   useShortcuts();
+  useStatusPolling();
 
   return (
     <div className="ambient flex h-full flex-col text-foreground">
@@ -72,6 +89,7 @@ export default function App() {
         <Inspector />
       </div>
       <FlipDialog />
+      <AddScannerDialog />
       <Toaster position="bottom-right" richColors closeButton theme="system" />
     </div>
   );

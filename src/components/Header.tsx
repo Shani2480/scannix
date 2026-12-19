@@ -1,7 +1,7 @@
-import { Check, ChevronDown, Monitor, Moon, Palette, Sun } from "lucide-react";
+import { Check, ChevronDown, Loader2, Monitor, Moon, Palette, Plus, RefreshCw, Sun, X } from "lucide-react";
 import type { ScannerInfo, ScannerStatus } from "@/lib/bindings";
 import { releaseNotes } from "@/lib/releaseNotes";
-import { cn } from "@/lib/utils";
+import { cn, plural } from "@/lib/utils";
 import { useApp, type Glass, type Theme } from "@/store";
 import { LogoMark } from "./LogoMark";
 import { Popover } from "./Popover";
@@ -28,25 +28,64 @@ function StatusDot({ status, busy }: { status: ScannerStatus; busy?: boolean }) 
 }
 
 function TransportBadge({ s }: { s: ScannerInfo }) {
-  const label = s.transport === "mock" ? "Virtual" : s.transport === "escl" ? "eSCL" : s.transport.toUpperCase();
+  const label = s.transport === "mock" ? "Virtual" : s.transport === "escl" ? (s.address?.startsWith("USB") ? "USB" : "Network") : s.transport.toUpperCase();
   return <span className="rounded-[4px] bg-foreground/[.07] px-1.5 py-px font-mono text-[10px] text-muted-foreground">{label}</span>;
 }
 
-function ScannerPill() {
-  const { scanners, prefs, selectScanner, progress } = useApp();
-  const current = scanners.find((s) => s.id === prefs.scannerId);
+function ScannerRow({ s, current, saved, onPick, onForget }: { s: ScannerInfo; current: boolean; saved: boolean; onPick: () => void; onForget: () => void }) {
+  const twin = useApp((st) => (s.duplicateOf ? st.scanners.find((x) => x.id === s.duplicateOf)?.name : undefined));
+  const sub = s.duplicateOf ? `Same scanner as ${twin ?? "another entry"}` : [s.transport === "sane" ? s.address : s.model || s.address, STATUS[s.status].label].filter(Boolean).join(" · ");
   return (
+    <div className="group/row relative flex items-center">
+      <button type="button" role="menuitemradio" aria-checked={current} className="menu-item h-auto flex-1 py-1.5" onClick={onPick}>
+        <StatusDot status={s.status} />
+        <span className="grid min-w-0 flex-1 text-left">
+          <span className="truncate">{s.name}</span>
+          <span className="truncate text-[11px] text-muted-foreground">{sub}</span>
+        </span>
+        <TransportBadge s={s} />
+        <Check className={cn("!size-3.5", current ? "!text-signal" : "invisible")} />
+        {/* Room for the Forget button, which sits outside this menu item. */}
+        {saved && <span className="w-6 shrink-0" aria-hidden />}
+      </button>
+      {saved && (
+        <button
+          type="button"
+          aria-label={`Forget ${s.name}`}
+          title="Forget this scanner"
+          onClick={onForget}
+          className="absolute right-1 grid size-6 place-items-center rounded-[5px] text-muted-foreground/60 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:text-destructive"
+        >
+          <X className="size-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function ScannerPill() {
+  const { scanners, prefs, selectScanner, progress, discovering, refreshScanners, setAddScannerOpen, saved, removeScanner, saneNote } = useApp();
+  const savedIds = saved.map((x) => x.id);
+  const current = scanners.find((s) => s.id === prefs.scannerId);
+  const real = scanners.filter((s) => s.transport !== "mock" && !s.duplicateOf);
+  const twins = scanners.filter((s) => s.duplicateOf);
+  const virtual = scanners.filter((s) => s.transport === "mock");
+  return (
+    <>
+    <span className="sr-only" aria-live="polite">
+      {discovering ? "Searching for scanners" : `${plural(real.length, "scanner")} found`}
+    </span>
     <Popover
       label="Choose scanner"
+      className="w-[340px]"
       trigger={(open) => (
         <button
           type="button"
           aria-haspopup="menu"
           aria-expanded={open}
-          className={cn(
-            "capsule gap-2 px-3 text-[13px] transition-colors hover:bg-signal-soft",
-            open && "bg-signal-soft",
-          )}
+          aria-label={current ? `Scanner: ${current.name}, ${progress ? "scanning" : STATUS[current.status].label}. Choose scanner` : "Choose scanner"}
+          title={progress ? "You can switch scanners when this scan is done" : undefined}
+          className={cn("capsule gap-2 px-3 text-[13px] transition-colors hover:bg-signal-soft", open && "bg-signal-soft")}
           disabled={!!progress}
         >
           {current ? (
@@ -55,6 +94,11 @@ function ScannerPill() {
               <span className="max-w-[220px] truncate">{current.name}</span>
               <TransportBadge s={current} />
             </>
+          ) : discovering ? (
+            <>
+              <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
+              <span className="text-muted-foreground">Looking for scanners…</span>
+            </>
           ) : (
             <span className="text-muted-foreground">No scanner found</span>
           )}
@@ -62,38 +106,70 @@ function ScannerPill() {
         </button>
       )}
     >
-      {(close) => (
-        <>
-          <div className="menu-label">Scanners</div>
-          {scanners.map((s) => (
+      {(close) => {
+        const row = (s: ScannerInfo) => (
+          <ScannerRow
+            key={s.id}
+            s={s}
+            current={s.id === prefs.scannerId}
+            saved={savedIds.includes(s.id)}
+            onPick={() => {
+              void selectScanner(s.id);
+              close();
+            }}
+            onForget={() => void removeScanner(s.id)}
+          />
+        );
+        return (
+          <>
+            <div className="menu-label flex items-center">
+              Scanners
+              {discovering && <Loader2 className="ml-auto size-3 animate-spin" aria-label="Searching" />}
+            </div>
+            {real.length ? (
+              real.map(row)
+            ) : (
+              <p className="px-2 py-1.5 text-[12px] leading-snug text-muted-foreground">
+                {discovering ? "Searching your network and USB…" : "No network or USB scanner found. Check it's switched on and on the same network, or add it by address."}
+              </p>
+            )}
+            {twins.length > 0 && (
+              <>
+                <div className="menu-label mt-1">Same scanner, other connection</div>
+                {twins.map(row)}
+              </>
+            )}
+            {virtual.length > 0 && (
+              <>
+                <div className="menu-label mt-1">Try without a scanner</div>
+                {virtual.map(row)}
+              </>
+            )}
+            <div className="menu-sep" />
+            <button type="button" role="menuitem" className="menu-item" disabled={discovering} onClick={() => void refreshScanners()}>
+              <RefreshCw className={cn(discovering && "animate-spin")} /> Search again
+            </button>
             <button
-              key={s.id}
               type="button"
               role="menuitem"
-              className="menu-item h-auto py-1.5"
+              className="menu-item"
               onClick={() => {
-                void selectScanner(s.id);
                 close();
+                setAddScannerOpen(true);
               }}
             >
-              <StatusDot status={s.status} />
-              <span className="grid min-w-0 flex-1">
-                <span className="truncate">{s.name}</span>
-                <span className="truncate text-[11px] text-muted-foreground">
-                  {s.model} · {STATUS[s.status].label}
-                </span>
-              </span>
-              <TransportBadge s={s} />
-              <Check className={cn("!size-3.5", s.id === prefs.scannerId ? "!text-signal" : "invisible")} />
+              <Plus /> Add by address…
             </button>
-          ))}
-          <div className="menu-sep" />
-          <p className="px-2 py-1 text-[11px] leading-snug text-muted-foreground">
-            Network and USB scanners arrive in the next version. The virtual scanners let you try everything now.
-          </p>
-        </>
-      )}
+            {saneNote && (
+              <p className="px-2 pt-1 pb-0.5 text-[11px] leading-snug text-muted-foreground">
+                USB scanners that need a driver aren't available: {saneNote}.
+              </p>
+            )}
+          </>
+        );
+      }}
     </Popover>
+    </>
   );
 }
 
