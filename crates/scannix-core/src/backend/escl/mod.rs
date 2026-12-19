@@ -52,7 +52,7 @@ pub struct EsclOptions {
 
 impl Default for EsclOptions {
     fn default() -> Self {
-        Self { mdns: true, mdns_wait: Duration::from_millis(1800), ipp_usb: true }
+        Self { mdns: true, mdns_wait: Duration::from_millis(2500), ipp_usb: true }
     }
 }
 
@@ -334,13 +334,23 @@ async fn mdns_browse(wait: Duration) -> Result<Vec<Found>> {
     let daemon = ServiceDaemon::new().map_err(|e| Error::Device(e.to_string()))?;
     let http = daemon.browse(SERVICE_HTTP).map_err(|e| Error::Device(e.to_string()))?;
     let https = daemon.browse(SERVICE_HTTPS).map_err(|e| Error::Device(e.to_string()))?;
-    let deadline = tokio::time::Instant::now() + wait;
+    let mut deadline = tokio::time::Instant::now() + wait;
+    // Some printers are slow to answer the first question after waking up: when nothing has
+    // answered yet, listen once more as long before giving up.
+    let mut extended = false;
     let mut out = Vec::new();
     loop {
         let event = tokio::select! {
             e = http.recv_async() => e.ok(),
             e = https.recv_async() => e.ok(),
-            _ = tokio::time::sleep_until(deadline) => break,
+            _ = tokio::time::sleep_until(deadline) => {
+                if out.is_empty() && !extended {
+                    extended = true;
+                    deadline += wait;
+                    continue;
+                }
+                break;
+            }
         };
         if let Some(ServiceEvent::ServiceResolved(s)) = event {
             let txt = s

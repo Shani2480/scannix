@@ -116,7 +116,9 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ Filename templates with preview, never overwrites (adds " (2)"), Quick export (Ctrl Shift E); v0.5.0
 - ✅ Packaging: AppImage, .deb, .rpm built and signed locally; Arch PKGBUILD, Flatpak manifest, AppStream metainfo, release workflow
 - ✅ `security-audit` (unit review of 9 units, second check, cross-unit pass, dependency check against OSV, dependency parsers, variant search): 23 findings (2 high, 10 medium, 11 low, none critical), all fixed in v0.5.1; THREAT-MODEL.md written
-- ⬜ Create the GitHub repo and publish the first release (when you say so); add the two signing-key secrets first
+- ✅ GitHub repo created, v0.5.1 built and signed by the release workflow (draft)
+- ✅ Tested against a real network scanner over Wi-Fi: discovery, a flatbed scan, finding two photos; fixes in v0.5.2 (slow first mDNS answer, black-and-white photos, frames over the glass edge)
+- ⬜ Publish the draft release (your click)
 - ⬜ Mobile and tablet layouts; Windows / macOS backends (WIA, ImageCapture)
 
 ## Known limits

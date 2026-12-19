@@ -24,7 +24,7 @@ modules:
     sources:
       - type: file
         dest-filename: scannix.deb
-        url: https://github.com/Shani2480/scannix/releases/download/v0.5.1/Scannix_0.5.1_amd64.deb
+        url: https://github.com/Shani2480/scannix/releases/download/v0.5.2/Scannix_0.5.2_amd64.deb
         sha256: 0000000000000000000000000000000000000000000000000000000000000000 # set per release
       - type: dir
         path: ../linux

@@ -66,6 +66,8 @@ pub fn detect_items(img: &DynamicImage, dpi: u32) -> Vec<DetectedRegion> {
         }
         let fill = (area / (s1 * s2).max(1.0)).min(1.0);
         let (corners, angle) = normalise(c);
+        // An item lying over the edge of the glass: keep its frame inside the scan.
+        let corners = fit_inside(corners, w as f32, h as f32);
         let full: Vec<Point> = corners.iter().map(|&(x, y)| Point { x: x * k, y: y * k }).collect();
         let (wd, ht) = (side(corners[0], corners[1]) / px_per_mm, side(corners[1], corners[2]) / px_per_mm);
         out.push(DetectedRegion {
@@ -78,6 +80,58 @@ pub fn detect_items(img: &DynamicImage, dpi: u32) -> Vec<DetectedRegion> {
     }
     reading_order(&mut out);
     out
+}
+
+/// Move the edges of a rectangle (corners clockwise) inward until every corner lies inside a
+/// `w × h` image. For each image border that a corner crosses, the edge of the rectangle facing
+/// that border moves in. It stays a rectangle with the same tilt.
+fn fit_inside(mut c: [(f32, f32); 4], w: f32, h: f32) -> [(f32, f32); 4] {
+    const EPS: f32 = 0.01;
+    // Image borders as an outward normal: left, right, top, bottom.
+    const BORDERS: [(f32, f32); 4] = [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)];
+    let past_border = |b: usize, p: (f32, f32)| match b {
+        0 => p.0 < -EPS,
+        1 => p.0 > w + EPS,
+        2 => p.1 < -EPS,
+        _ => p.1 > h + EPS,
+    };
+    // Each edge: its two corners and the corners opposite them.
+    const EDGES: [([usize; 2], [usize; 2]); 4] = [([0, 1], [3, 2]), ([1, 2], [0, 3]), ([2, 3], [1, 0]), ([3, 0], [2, 1])];
+    for (bi, normal) in BORDERS.iter().enumerate() {
+        let past = |p: (f32, f32)| past_border(bi, p);
+        if !c.iter().any(|&p| past(p)) {
+            continue;
+        }
+        let centre = (c.iter().map(|p| p.0).sum::<f32>() / 4.0, c.iter().map(|p| p.1).sum::<f32>() / 4.0);
+        // The edge that faces this border most directly.
+        let (side, opp) = *EDGES
+            .iter()
+            .max_by(|a, b| {
+                let facing = |e: &([usize; 2], [usize; 2])| {
+                    let m = ((c[e.0[0]].0 + c[e.0[1]].0) / 2.0 - centre.0, (c[e.0[0]].1 + c[e.0[1]].1) / 2.0 - centre.1);
+                    (m.0 * normal.0 + m.1 * normal.1) / (m.0.hypot(m.1)).max(1e-6)
+                };
+                facing(a).total_cmp(&facing(b))
+            })
+            .unwrap();
+        let at = |t: f32, i: usize, j: usize| (c[i].0 + (c[j].0 - c[i].0) * t, c[i].1 + (c[j].1 - c[i].1) * t);
+        let clear = |t: f32| (0..4).all(|k| {
+            let p = if k == side[0] { at(t, side[0], opp[0]) } else if k == side[1] { at(t, side[1], opp[1]) } else { c[k] };
+            !past(p)
+        });
+        let (mut lo, mut hi) = (0.0f32, 0.9f32);
+        if !clear(hi) {
+            continue; // the opposite corners are past this border too: leave it
+        }
+        for _ in 0..24 {
+            let mid = (lo + hi) / 2.0;
+            if clear(mid) { hi = mid } else { lo = mid }
+        }
+        let (a, b) = (at(hi, side[0], opp[0]), at(hi, side[1], opp[1]));
+        c[side[0]] = a;
+        c[side[1]] = b;
+    }
+    c
 }
 
 /// Order the corners clockwise from the item's own top-left and work out its tilt in −45…45°.
@@ -115,8 +169,14 @@ fn classify(img: &DynamicImage, corners: &[Point], w_mm: f32, h_mm: f32) -> Item
     let inner = img.crop_imm((x0 + qw).max(0.0) as u32, (y0 + qh).max(0.0) as u32, (qw * 2.0).max(1.0) as u32, (qh * 2.0).max(1.0) as u32);
     let sat = super::deskew::mean_saturation(&inner);
     let grey = sat < 0.12;
+    // A black-and-white photo is grey too, but unlike paper it is mostly in-between tones.
+    let luma = inner.to_luma8();
+    let mid = luma.pixels().filter(|p| (35..=200).contains(&p.0[0])).count() as f32 / luma.pixels().len().max(1) as f32;
+    let tonal = mid > 0.4;
     if (long - 85.6).abs() < 7.0 && (short - 54.0).abs() < 6.0 {
         ItemKind::Card
+    } else if grey && tonal && long < 180.0 {
+        ItemKind::Photo
     } else if grey && long / short >= 1.7 && short < 100.0 {
         ItemKind::Receipt
     } else if grey && long >= 180.0 {
@@ -158,6 +218,36 @@ pub fn region_frame(r: &DetectedRegion) -> ((f32, f32), f32, f32) {
 mod tests {
     use super::*;
     use crate::backend::mock::render::{flatbed_layout, render_flatbed};
+
+    #[test]
+    fn an_item_over_the_edge_keeps_its_frame_inside() {
+        // A rectangle tilted 2° whose lower-left corner sticks out below a 100 × 100 image.
+        let c = [(10.0, 50.0), (60.0, 52.0), (56.0, 104.0), (6.0, 102.0)];
+        let f = fit_inside(c, 100.0, 100.0);
+        assert!(f.iter().all(|p| p.0 >= -0.01 && p.1 <= 100.01), "{f:?}");
+        // Still the same tilt and only trimmed a little.
+        let slope = |a: (f32, f32), b: (f32, f32)| (b.1 - a.1) / (b.0 - a.0);
+        assert!((slope(f[0], f[1]) - slope(c[0], c[1])).abs() < 1e-3);
+        assert!((f[0].1 - 50.0).abs() < 0.01 && f[3].1 > 95.0);
+        // The bottom edge moved, not the sides: the width is unchanged.
+        let w = |a: (f32, f32), b: (f32, f32)| (b.0 - a.0).hypot(b.1 - a.1);
+        assert!((w(f[0], f[1]) - w(c[0], c[1])).abs() < 0.01 && (w(f[3], f[2]) - w(c[3], c[2])).abs() < 0.01, "{f:?}");
+    }
+
+    #[test]
+    fn a_black_and_white_photo_is_a_photo() {
+        // Grey tones everywhere, like an old photo, on a light lid.
+        let mut img = image::RgbImage::from_pixel(600, 600, image::Rgb([236, 236, 236]));
+        for y in 100..400 {
+            for x in 100..340 {
+                let v = (60 + (x * 3 + y * 2) % 120) as u8;
+                img.put_pixel(x, y, image::Rgb([v, v, v]));
+            }
+        }
+        let found = detect_items(&DynamicImage::ImageRgb8(img), 100);
+        assert_eq!(found.len(), 1, "{found:#?}");
+        assert_eq!(found[0].kind, ItemKind::Photo);
+    }
 
     #[test]
     fn finds_every_item_on_the_mock_glass() {

@@ -7,6 +7,15 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.5.2",
+    date: "2026-12-19",
+    notes: [
+      "Network scanners that are slow to answer right after waking up are found on the first try.",
+      "Black-and-white photos on the glass are now recognised as photos when finding separate items.",
+      "An item lying over the edge of the glass gets a frame that stays inside the scan.",
+    ],
+  },
+  {
     version: "0.5.1",
     date: "2026-12-19",
     notes: [

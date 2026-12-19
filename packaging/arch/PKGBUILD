@@ -1,7 +1,7 @@
 # Maintainer: Shani <190270048+Shani2480@users.noreply.github.com>
 # Builds Scannix from a release tag.
 pkgname=scannix
-pkgver=0.5.1
+pkgver=0.5.2
 pkgrel=1
 pkgdesc="Fast, local-first image and document scanning"
 arch=('x86_64' 'aarch64')
