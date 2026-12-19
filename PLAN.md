@@ -119,7 +119,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ GitHub repo created, v0.5.1 built and signed by the release workflow (draft)
 - ✅ Tested against a real network scanner over Wi-Fi: discovery, a flatbed scan, finding two photos; fixes in v0.5.2 (slow first mDNS answer, black-and-white photos, frames over the glass edge)
 - ✅ Items on the preview: the preview marks each item it finds; pick some and "Scan these" scans only the area around them, then finds them again on the sharp scan for the split review (number keys pick, Enter scans); v0.6.0
-- ⬜ Publish the draft release (your click)
+- ✅ v0.6.0 published on GitHub (AppImage, .deb, .rpm, signed update metadata); pre-release security review of the change: no findings
 - ⬜ Mobile and tablet layouts; Windows / macOS backends (WIA, ImageCapture)
 
 ## Known limits
@@ -137,5 +137,4 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - Item finding needs some space between items and a lid that differs from them; on the preview (low dpi) small items close together may merge.
 - WebKitGTK can't nest `backdrop-filter`: dialogs and menus inside frosted bars are drawn solid.
 - Undo history lives in memory: it starts fresh after a restart (the session itself is kept).
-- In-app updates need a published GitHub release; until then the check says none was found.
 - Floats in the generated TypeScript types are `number | null` (specta allows NaN → null).
