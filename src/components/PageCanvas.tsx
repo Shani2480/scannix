@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Image as KImage, Layer, Rect, Stage } from "react-konva";
+import { Group, Image as KImage, Layer, Rect, Stage } from "react-konva";
 import type Konva from "konva";
-import { Maximize, Minus, Plus, RotateCcw, RotateCw, ScanLine } from "lucide-react";
+import { Check, Maximize, Minus, Plus, RotateCcw, RotateCw, Ruler, ScanLine, X } from "lucide-react";
 import { pageUrl } from "@/lib/utils";
+import { cropToShown, editsKey, fullEdits, type Rect as FRect } from "@/lib/edits";
+import { CropOverlay, SplitOverlay } from "./CanvasOverlays";
+import { Rulers } from "./Rulers";
 import { useApp } from "@/store";
 import { PreviewCanvas } from "./PreviewCanvas";
 import { useHint } from "./Hint";
@@ -11,20 +14,24 @@ const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
 const PAD = 40;
 
-function useImage(src: string | null) {
-  const [img, setImg] = useState<HTMLImageElement | null>(null);
+/** Loads `src`; keeps showing the previous image (and its `meta`) until the new one is ready. */
+function useImage<M>(src: string | null, meta: M) {
+  const [state, setState] = useState<{ img: HTMLImageElement; meta: M; src: string } | null>(null);
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
   useEffect(() => {
-    if (!src) return setImg(null);
+    if (!src) return setState(null);
     let alive = true;
     const el = new window.Image();
     el.crossOrigin = "anonymous";
-    el.onload = () => alive && setImg(el);
+    const m = metaRef.current;
+    el.onload = () => alive && setState({ img: el, meta: m, src });
     el.src = src;
     return () => {
       alive = false;
     };
   }, [src]);
-  return img;
+  return state;
 }
 
 function useSize(ref: React.RefObject<HTMLElement | null>) {
@@ -77,10 +84,19 @@ function EmptyState() {
 }
 
 export function PageCanvas() {
-  const { session, selectedPage, preview, previewOpen, rotate } = useApp();
+  const { session, selectedPage, preview, previewOpen, rotate, draft, cropping, comparing, split, setCropping, commitCrop, cancelSplit, updateItem, setComparing, prefs, setPref } = useApp();
   const scanning = useApp((s) => !!s.progress);
   const page = session?.pages.find((p) => p.id === selectedPage) ?? null;
-  const img = useImage(page ? pageUrl(page.id, "view", page.edits.quarterTurns) : null);
+  const splitting = !!page && split?.page === page.id && !cropping && !comparing;
+  // Comparing and splitting show the scan as it came (only turned); cropping shows it uncropped.
+  const mode = !page ? null : comparing || splitting ? "original" : cropping ? "uncropped" : "view";
+  const committed = page ? fullEdits(page.edits) : null;
+  const loaded = useImage(page && mode ? pageUrl(page.id, mode, editsKey(page.edits)) : null, { tilt: mode === "original" ? 0 : (committed?.deskewDeg ?? 0), mode });
+  const img = loaded?.img ?? null;
+  // While a tilt slider is dragged, turn the shown image by the difference until the new one arrives.
+  const liveTilt = draft && page && draft.page === page.id && loaded && loaded.meta.mode !== "original" ? draft.edits.deskewDeg - loaded.meta.tilt : 0;
+  const cropDraft = useRef<FRect | null>(null);
+  const [space, setSpace] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const { w, h } = useSize(box);
   const stage = useRef<Konva.Stage>(null);
@@ -111,17 +127,43 @@ export function PageCanvas() {
     }
   };
 
-  // Shortcuts: Ctrl + / Ctrl - / Ctrl 0.
+  // Shortcuts: Ctrl + / Ctrl - / Ctrl 0; Space + drag pans; \ held compares; Enter / Esc for crop and split.
   useEffect(() => {
+    const typing = (e: KeyboardEvent) => ["INPUT", "SELECT", "TEXTAREA"].includes((e.target as HTMLElement).tagName);
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || (e.target as HTMLElement).tagName === "INPUT") return;
-      if (e.key === "=" || e.key === "+") (e.preventDefault(), zoomAt(1.25));
-      else if (e.key === "-") (e.preventDefault(), zoomAt(0.8));
-      else if (e.key === "0") (e.preventDefault(), fit());
+      if (typing(e) || document.querySelector("[role=dialog]")) return;
+      if (e.ctrlKey || e.metaKey) {
+        if (e.key === "=" || e.key === "+") (e.preventDefault(), zoomAt(1.25));
+        else if (e.key === "-") (e.preventDefault(), zoomAt(0.8));
+        else if (e.key === "0") (e.preventDefault(), fit());
+        return;
+      }
+      if (e.key === " " && page && (e.target as HTMLElement).tagName !== "BUTTON") (e.preventDefault(), setSpace(true));
+      else if (e.key === "\\" && page && !e.repeat) setComparing(true);
+      else if (cropping && e.key === "Enter") (e.preventDefault(), void commitCrop(cropDraft.current));
+      else if (cropping && e.key === "Escape") setCropping(false);
+      else if (splitting && e.key === "Escape") cancelSplit();
+    };
+    const onUp = (e: KeyboardEvent) => {
+      if (e.key === " ") setSpace(false);
+      if (e.key === "\\") setComparing(false);
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keyup", onUp);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("keyup", onUp);
+    };
   });
+
+  // The crop frame starts at the current crop, or a little inside the page.
+  const cropStart: FRect | null =
+    cropping && committed ? (committed.crop ? cropToShown(committed.crop, committed.quarterTurns) : { x: 0.04, y: 0.04, width: 0.92, height: 0.92 }) : null;
+  useEffect(() => {
+    cropDraft.current = cropStart;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cropping, page?.id]);
+  const imgReady = !!img && loaded?.meta.mode === mode;
 
   const rotateHint = useHint("rotate", "top", !!page);
 
@@ -138,24 +180,55 @@ export function PageCanvas() {
           ref={stage}
           width={w}
           height={h}
-          draggable
+          draggable={space || (!cropping && !splitting)}
           x={view.x}
           y={view.y}
           scaleX={view.scale}
           scaleY={view.scale}
           onWheel={onWheel}
           onDragEnd={(e) => e.target === stage.current && setView((v) => ({ ...v, x: e.target.x(), y: e.target.y() }))}
-          className="cursor-grab active:cursor-grabbing"
+          className={space ? "cursor-grab active:cursor-grabbing" : cropping || splitting ? "" : "cursor-grab active:cursor-grabbing"}
         >
           <Layer listening={false}>
             {img && (
-              <>
+              <Group x={img.width / 2} y={img.height / 2} offsetX={img.width / 2} offsetY={img.height / 2} rotation={-liveTilt}>
                 <Rect width={img.width} height={img.height} fill="black" shadowColor="black" shadowBlur={30 / view.scale} shadowOpacity={0.35} shadowOffsetY={8 / view.scale} />
                 <KImage image={img} width={img.width} height={img.height} imageSmoothingEnabled={view.scale < 1.5} />
-              </>
+              </Group>
             )}
           </Layer>
+          {imgReady && img && (cropping || splitting) && (
+            <Layer listening={!space}>
+              {cropping && cropStart && (
+                <CropOverlay key={page.id} w={img.width} h={img.height} scale={view.scale} initial={cropStart} onChange={(r) => (cropDraft.current = r)} />
+              )}
+              {splitting && split && <SplitOverlay page={page} imgW={img.width} scale={view.scale} items={split.items} onChange={updateItem} />}
+            </Layer>
+          )}
         </Stage>
+      )}
+      {page && img && prefs.rulers && !comparing && (
+        <Rulers view={view} imgW={img.width} imgH={img.height} mmPerPx={(((committed!.quarterTurns % 2 ? page.heightPx : page.widthPx) / page.dpi) * 25.4 * (mode === "view" && committed!.crop ? (committed!.quarterTurns % 2 ? committed!.crop.height : committed!.crop.width) : 1)) / img.width} />
+      )}
+      {page && (comparing || cropping) && (
+        <div className="animate-rise frost-float absolute bottom-[68px] left-1/2 flex -translate-x-1/2 items-center gap-2 px-3 py-1.5 text-[12.5px] whitespace-nowrap">
+          {comparing ? (
+            <span>Original scan, before clean-up</span>
+          ) : (
+            <>
+              <span className="pr-1">Drag the corners to crop</span>
+              <button type="button" className="flex h-7 items-center gap-1 rounded-md px-2 hover:bg-signal-soft" onClick={() => void commitCrop(null)}>
+                Whole page
+              </button>
+              <button type="button" className="flex h-7 items-center gap-1 rounded-md px-2 hover:bg-signal-soft" onClick={() => setCropping(false)}>
+                <X className="size-3.5" /> Cancel
+              </button>
+              <button type="button" className="flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 font-medium text-primary-foreground" onClick={() => void commitCrop(cropDraft.current)}>
+                <Check className="size-3.5" /> Crop <kbd className="ml-0.5 font-mono text-[10.5px] opacity-80">↵</kbd>
+              </button>
+            </>
+          )}
+        </div>
       )}
       {page && (
         <div className="frost-float absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 p-1">
@@ -178,6 +251,10 @@ export function PageCanvas() {
             <RotateCw className="size-4" />
           </button>
           {rotateHint.bubble}
+          <span className="mx-1 h-4 w-px bg-[var(--hairline)]" />
+          <button type="button" className={"icon-btn" + (prefs.rulers ? " text-signal" : "")} title="Rulers" aria-label="Rulers" aria-pressed={prefs.rulers} onClick={() => setPref("rulers", !prefs.rulers)}>
+            <Ruler className="size-4" />
+          </button>
           <span className="mx-1 h-4 w-px bg-[var(--hairline)]" />
           <span className="px-2 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
             {page.dpi} dpi · {Math.round((page.widthPx / page.dpi) * 25.4)}×{Math.round((page.heightPx / page.dpi) * 25.4)} mm

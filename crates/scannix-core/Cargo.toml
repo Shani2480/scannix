@@ -35,8 +35,8 @@ mdns-sd = { workspace = true, optional = true }
 futures-util.workspace = true
 bytes = { workspace = true, optional = true }
 libloading = { workspace = true, optional = true }
+tempfile = "3"
 
 [dev-dependencies]
 axum = "0.8"
 tokio = { workspace = true, features = ["signal", "net"] }
-tempfile = "3"

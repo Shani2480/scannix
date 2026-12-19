@@ -77,6 +77,35 @@ export async function runDemo(name: string) {
     await s.scan();
     await wait(200);
     await s.rotate(1);
+  } else if (script === "split") {
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "flatbed", dpi: 150, findItems: true });
+    await s.scan();
+    await wait(1500);
+  } else if (script === "pagetools") {
+    await s.selectScanner("mock:feeder");
+    s.setPrefs({ source: "adf", dpi: 150, skipBlanks: true, autoStraighten: false, grouping: "activeGroup" });
+    await s.scan();
+    s.setInspectorTab("page");
+    await wait(300);
+    await s.straighten();
+    s.setEdits({ whiten: true, contrast: 0.12 }, "Tone");
+    await wait(800);
+    s.setPref("rulers", true);
+  } else if (script === "crop") {
+    await s.selectScanner("mock:feeder");
+    s.setPrefs({ source: "adf", dpi: 150, skipBlanks: true, grouping: "activeGroup" });
+    await s.scan();
+    s.setInspectorTab("page");
+    await wait(300);
+    s.setCropping(true);
+  } else if (script === "compare") {
+    await s.selectScanner("mock:feeder");
+    s.setPrefs({ source: "adf", dpi: 150, skipBlanks: true, autoStraighten: true, grouping: "activeGroup" });
+    await s.scan();
+    s.setInspectorTab("page");
+    await wait(600);
+    s.setComparing(true);
   } else if (script === "job") {
     await s.selectScanner("mock:duo");
     s.setPrefs({ source: "adfDuplex", dpi: 300, skipBlanks: true, grouping: "blankSeparator" });

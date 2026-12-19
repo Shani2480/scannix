@@ -1,6 +1,10 @@
 //! Deterministic image helpers (no models, no downloads).
 
 pub mod blank;
+pub mod deskew;
+pub mod detect;
+pub mod edit;
+pub mod ocr;
 
 use image::{DynamicImage, imageops::FilterType};
 

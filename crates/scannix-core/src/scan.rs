@@ -27,6 +27,9 @@ pub struct ScanRequest {
     pub duplex: DuplexMode,
     pub blank: BlankPolicy,
     pub grouping: GroupingRule,
+    /// Straighten feeder pages and crop the background around them as they arrive.
+    #[serde(default)]
+    pub auto_straighten: bool,
 }
 
 /// Progress reported to the UI while scanning.
@@ -268,11 +271,22 @@ async fn store_page(
     let id = Uuid::new_v4();
     let store = ctx.store.clone();
     let sensitivity = request.blank.sensitivity;
+    let straighten = request.auto_straighten && settings.source != InputSource::Flatbed;
     let RawPage { image, dpi, side } = raw;
     let (w, h) = (image.width(), image.height());
-    let score = tokio::task::spawn_blocking(move || -> Result<BlankScore> {
-        store.write_page_images(session_id, id, &image, quarter_turns)?;
-        Ok(blank::score(&image, sensitivity))
+    let (score, edits) = tokio::task::spawn_blocking(move || -> Result<(BlankScore, PageEdits)> {
+        let score = blank::score(&image, sensitivity);
+        let mut edits = PageEdits { quarter_turns, ..Default::default() };
+        // Blank pages have nothing to line up; skip the work.
+        if straighten
+            && !score.is_blank
+            && let Some((deskew, crop)) = crate::imaging::edit::auto_straighten(&image)
+        {
+            edits.deskew_deg = deskew;
+            edits.crop = crop;
+        }
+        store.write_page_images(session_id, id, &image, &edits)?;
+        Ok((score, edits))
     })
     .await
     .map_err(|e| Error::Device(e.to_string()))??;
@@ -286,9 +300,10 @@ async fn store_page(
         side,
         scanned_at: Utc::now(),
         origin: PageOrigin::Scan { scanner_id: request.scanner_id.clone() },
-        edits: PageEdits { quarter_turns, ..Default::default() },
+        edits,
         blank: Some(score),
         kind: if settings.source == InputSource::Flatbed { ItemKind::Unknown } else { ItemKind::Document },
+        ocr_text: None,
     })
 }
 
@@ -331,6 +346,7 @@ mod tests {
             duplex,
             blank: BlankPolicy { skip_blanks: skip, sensitivity: 0.5 },
             grouping,
+            auto_straighten: false,
         }
     }
 
@@ -382,6 +398,22 @@ mod tests {
         run_scan(&f.ctx, dev, req, CancellationToken::new(), f.emit()).await.unwrap();
         // Fronts: R1, R3, (blank), E1, E3 → [R1 R3] [E1 E3].
         assert_eq!(shape(&f.ctx).await, (vec![2, 2], 1));
+    }
+
+    #[tokio::test]
+    async fn feeder_pages_are_straightened_when_asked() {
+        let f = fixture();
+        let dev = f.mock.open(FEEDER_ID).await.unwrap();
+        let mut req = request(FEEDER_ID, InputSource::Adf, DuplexMode::Off, GroupingRule::ActiveGroup, true);
+        req.settings.dpi = 150;
+        req.auto_straighten = true;
+        run_scan(&f.ctx, dev, req, CancellationToken::new(), f.emit()).await.unwrap();
+        let s = f.ctx.session.lock().await;
+        let kept: Vec<_> = s.groups[0].pages.iter().map(|id| s.page(*id).unwrap().edits.clone()).collect();
+        assert!(!kept.is_empty());
+        // The mock feeder skews each sheet by up to ±1.6°.
+        assert!(kept.iter().all(|e| e.deskew_deg.abs() <= 2.1), "{kept:?}");
+        assert!(kept.iter().any(|e| e.deskew_deg.abs() >= 0.15), "{kept:?}");
     }
 
     #[tokio::test]

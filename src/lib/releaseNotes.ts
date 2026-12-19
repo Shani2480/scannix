@@ -7,6 +7,18 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.4.0",
+    date: "2026-12-19",
+    notes: [
+      "Several photos or receipts on the glass? Find items frames each one, and Split gives every item its own straight page, in place or in a group per kind.",
+      "Straighten finds how crooked a page is and trims the background around it. Feeder pages can be straightened as they arrive.",
+      "Crop by dragging the corners, set the tilt by hand, and fine-tune brightness, contrast and midtones. Clean paper turns grey paper white.",
+      "Hold Compare (or the \\ key) to see the scan exactly as it came. Every change can still be undone, and the original scan is never touched.",
+      "Read text from a page and copy it, using Tesseract on this computer when it is installed. Turn upright fixes pages that came out sideways.",
+      "Rulers in millimetres along the page, and Space + drag to pan.",
+    ],
+  },
+  {
     version: "0.3.0",
     date: "2026-12-19",
     notes: [

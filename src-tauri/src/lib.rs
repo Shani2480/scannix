@@ -55,6 +55,13 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::create_preset,
         commands::delete_preset,
         commands::update_support,
+        commands::set_page_edits,
+        commands::auto_straighten,
+        commands::detect_items,
+        commands::apply_split,
+        commands::ocr_support,
+        commands::recognise_text,
+        commands::auto_orient,
     ])
 }
 

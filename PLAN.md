@@ -96,15 +96,18 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ `impeccable` critique: 28/40; fixed toasts above the footer + in-app theme, screen-reader
   announcements, hints hidden during failures, single primary action after a jam, keyboard
   activate / rename groups (F2), valid delete buttons, update error state, copy
-- ⏸ Rulers, Space+drag pan, before/after and manual crop → Phase 4, with the edit filters they need
+- ✅ Rulers, Space+drag pan, before/after and manual crop (done in Phase 4)
 
 ## Phase 4: computer vision and optional AI
 
-- ⬜ Deskew (edges + Hough/Radon, ±15°, ±0.5° accuracy test on mock pages), 90° orientation
-- ⬜ Multi-item detection (adaptive threshold, LAB lid delta, morphology, contours, min size)
-- ⬜ Editable cyan polygons with angle badges, Apply split into groups (by kind optional)
-- ⬜ `ort` feature gate + model manager (`~/.local/share/scannix/models`)
-- ⬜ Filters: auto-crop, brightness/contrast/gamma, background whitening; Tesseract OCR
+- ✅ Deskew (projection profile, ±15°, tested to ±0.5° on mock pages) + auto-crop of the background; optional on feeder scans
+- ✅ 90° orientation via Tesseract OSD ("Turn upright", when installed)
+- ✅ Multi-item detection (lid colour delta, morphology, components, min-area rect, kind guess), tested against mock ground truth
+- ✅ Editable cyan frames with angle badges, Split in place or a group per kind (undoable)
+- ✅ Edits pipeline: tilt, crop, brightness/contrast/midtones, Clean paper; before/after; rulers; Space+drag pan
+- ✅ Tesseract OCR ("Read text", copy), Settings cards for clean-up and text language; v0.4.0
+- ⏸ `ort` feature gate + model manager: no model yet earns its size; the setting exists, nothing downloads
+- ⬜ Impeccable critique of the Page panel and canvas overlays; README screenshots for 0.4.0
 
 ## Phase 5: export and packaging
 
@@ -116,7 +119,9 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 
 - Tested against SANE's test driver and a fake eSCL scanner; not yet on real hardware.
 - The SANE backend serialises calls through one lock; two SANE scanners can't scan at the same time.
-- Rotation/crop edits, export and AI aren't built yet; the model and storage are ready for them.
+- Export isn't built yet. Edits show at view size (2400 px); export will apply them to the full scan.
+- Sliders save 0.3 s after you stop; tone changes appear once the page re-renders (tilt previews live).
+- Item finding needs some space between items and a lid that differs from them.
 - WebKitGTK can't nest `backdrop-filter`: dialogs and menus inside frosted bars are drawn solid.
 - Undo history lives in memory: it starts fresh after a restart (the session itself is kept).
 - In-app updates need a published GitHub release; until then the check says none was found.

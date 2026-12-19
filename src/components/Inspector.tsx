@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, ChevronRight, Crop, Eye, Layers, PlugZap, RefreshCw, RotateCcw, ScanLine, Settings2, SlidersHorizontal, Square, StopCircle, X } from "lucide-react";
+import { AlertTriangle, ChevronRight, Crop, Eye, FileImage, Layers, PlugZap, RefreshCw, RotateCcw, ScanLine, Settings2, SlidersHorizontal, Sparkles, Square, StopCircle, X } from "lucide-react";
 import type { ColorMode, FailReason, InputSource } from "@/lib/bindings";
 import { clock, cn, plural } from "@/lib/utils";
 import { failTitle, useApp, type GroupingKind, type PaperKind } from "@/store";
 import { Card, SegTrack, SettingRow, Slider, Switch } from "./controls";
 import { useHint } from "./Hint";
+import { PagePanel } from "./PagePanel";
 
 const SOURCE_LABEL: Record<InputSource, string> = { flatbed: "Glass", adf: "Feeder", adfDuplex: "Two-sided" };
 
@@ -150,6 +151,25 @@ function BatchCard() {
           </small>
         )}
       </div>
+    </Card>
+  );
+}
+
+/** Automatic clean-up while scanning. */
+function CleanupCard() {
+  const { prefs, setPref } = useApp();
+  const flatbed = prefs.source === "flatbed";
+  return (
+    <Card title="Clean-up" icon={<Sparkles />}>
+      {flatbed ? (
+        <SettingRow title="Find separate items" hint="After scanning, frame each photo or receipt for splitting.">
+          <Switch label="Find separate items" checked={prefs.findItems} onChange={(v) => setPref("findItems", v)} />
+        </SettingRow>
+      ) : (
+        <SettingRow title="Straighten pages" hint="Fixes pages that went in crooked and trims the edges.">
+          <Switch label="Straighten pages" checked={prefs.autoStraighten} onChange={(v) => setPref("autoStraighten", v)} />
+        </SettingRow>
+      )}
     </Card>
   );
 }
@@ -376,16 +396,33 @@ function ScanFooter() {
 }
 
 export function Inspector() {
+  const { inspectorTab, setInspectorTab, selectedPage } = useApp();
+  const tab = selectedPage ? inspectorTab : "scan";
   return (
     <aside className="flex w-[296px] shrink-0 flex-col gap-2">
-      <div className="flex items-center gap-1.5 px-1 pt-1">
-        <Settings2 className="size-3.5 text-muted-foreground" />
-        <h2 className="eyebrow">Scan settings</h2>
-      </div>
-      <div className="-mr-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 pb-1 [&>*:nth-child(2)]:[animation-delay:40ms] [&>*:nth-child(3)]:[animation-delay:80ms]">
-        <SourceCard />
-        <BatchCard />
-        <QualityCard />
+      <SegTrack
+        label="Inspector"
+        value={tab}
+        onChange={setInspectorTab}
+        options={[
+          { value: "scan", label: "Scan", icon: <Settings2 className="size-3.5" /> },
+          { value: "page", label: "Page", icon: <FileImage className="size-3.5" />, disabled: !selectedPage, title: selectedPage ? "Straighten, crop and clean up this page" : "Select a page first" },
+        ]}
+      />
+      <div
+        key={tab}
+        className="-mr-1 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1 pb-1 [&>*:nth-child(2)]:[animation-delay:40ms] [&>*:nth-child(3)]:[animation-delay:80ms] [&>*:nth-child(4)]:[animation-delay:120ms] [&>*:nth-child(5)]:[animation-delay:160ms]"
+      >
+        {tab === "scan" ? (
+          <>
+            <SourceCard />
+            <BatchCard />
+            <CleanupCard />
+            <QualityCard />
+          </>
+        ) : (
+          <PagePanel />
+        )}
       </div>
       <ScanFooter />
     </aside>

@@ -4,7 +4,7 @@ members = ["crates/scannix-core", "src-tauri"]
 
 [workspace.package]
 # Keep in step with package.json (the single source of the app version); a test checks it.
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 authors = ["Shani"]
@@ -34,6 +34,10 @@ bytes = "1"
 
 [profile.dev.package."*"]
 # Image work is painfully slow unoptimised; optimise dependencies even in debug builds.
+opt-level = 2
+
+# The clean-up code (straighten, find items) is our own image work: optimise it in debug too.
+[profile.dev.package.scannix-core]
 opt-level = 2
 
 [profile.release]

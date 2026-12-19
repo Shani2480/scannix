@@ -12,6 +12,10 @@ export const HINTS = [
   { id: "blank-separator", text: "Put an empty sheet between documents and Scannix splits them for you." },
   { id: "manual-duplex", text: "Two-sided pages on a one-sided feeder: scan the fronts, turn the stack, scan the backs." },
   { id: "drag-pages", text: "Drag pages to reorder them or move them to another document. Alt + arrow keys work too." },
+  { id: "find-items", text: "Several photos on the glass? Scannix finds each one and splits them into separate pages." },
+  { id: "straighten", text: "Crooked page? Straighten finds the tilt and trims the background around it." },
+  { id: "compare", text: "Hold to see the scan exactly as it came, before any clean-up." },
+  { id: "read-text", text: "Read the text on a page and copy it, right here on your computer." },
   { id: "rotate", text: "Press R to turn a page, Shift R to turn it back. The scan itself stays untouched." },
   { id: "undo", text: "Every change can be undone, even deleted pages and whole scans (Ctrl Z)." },
 ] as const;

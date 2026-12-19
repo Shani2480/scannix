@@ -1,7 +1,9 @@
-//! `scannix://localhost/<page-id>/<thumb|view>`: serves page renditions of the open session.
-//! Only these two renditions of pages in the current session, plus `/preview` (the latest flatbed
-//! preview), are reachable; nothing else on disk.
+//! `scannix://localhost/<page-id>/<thumb|view|original|uncropped>`: serves page images of the
+//! open session. `thumb` and `view` are files; `original` (the scan as it came, only turned) and
+//! `uncropped` (all edits but the crop) are made on demand. Only pages in the current session, plus
+//! `/preview` (the latest flatbed preview), are reachable; nothing else on disk.
 
+use scannix_core::model::PageEdits;
 use scannix_core::session::Rendition;
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
@@ -34,20 +36,37 @@ async fn serve<R: Runtime>(app: &tauri::AppHandle<R>, path: &str) -> Result<Resp
     }
     let mut parts = path.trim_start_matches('/').split('/');
     let page = parts.next().and_then(|p| Uuid::parse_str(p).ok()).ok_or(StatusCode::BAD_REQUEST)?;
-    let rendition = match parts.next() {
-        Some("thumb") => Rendition::Thumb,
-        Some("view") => Rendition::View,
+    let kind = parts.next().unwrap_or_default();
+    let state = app.state::<AppState>();
+    let (sid, doc) = {
+        let s = state.ctx.session.lock().await;
+        (s.id, s.page(page).cloned().ok_or(StatusCode::NOT_FOUND)?)
+    };
+    let bytes = match kind {
+        "thumb" | "view" => {
+            let r = if kind == "thumb" { Rendition::Thumb } else { Rendition::View };
+            tokio::fs::read(state.ctx.store.page_path(sid, page, r)).await.map_err(|_| StatusCode::NOT_FOUND)?
+        }
+        "original" | "uncropped" => {
+            let edits = if kind == "original" {
+                PageEdits { quarter_turns: doc.edits.quarter_turns, ..Default::default() }
+            } else {
+                PageEdits { crop: None, ..doc.edits }
+            };
+            let store = state.ctx.store.clone();
+            tokio::task::spawn_blocking(move || -> Option<Vec<u8>> {
+                let img = store.render_on_demand(sid, page, &edits).ok()?;
+                let mut out = std::io::Cursor::new(Vec::new());
+                img.to_rgb8().write_to(&mut out, image::ImageFormat::Jpeg).ok()?;
+                Some(out.into_inner())
+            })
+            .await
+            .ok()
+            .flatten()
+            .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
+        }
         _ => return Err(StatusCode::BAD_REQUEST),
     };
-    let state = app.state::<AppState>();
-    let file = {
-        let s = state.ctx.session.lock().await;
-        if s.page(page).is_none() {
-            return Err(StatusCode::NOT_FOUND);
-        }
-        state.ctx.store.page_path(s.id, page, rendition)
-    };
-    let bytes = tokio::fs::read(file).await.map_err(|_| StatusCode::NOT_FOUND)?;
     Response::builder()
         .header(header::CONTENT_TYPE, "image/jpeg")
         // Renditions change only when edits change; the UI adds a version query for that.

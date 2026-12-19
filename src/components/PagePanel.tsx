@@ -1,0 +1,289 @@
+import { useMemo, useState } from "react";
+import { Check, Copy, Crop, Eye, FileText, Images, Loader2, RotateCcw, ScanText, SunMedium, Wand2, X } from "lucide-react";
+import { toast } from "sonner";
+import type { ItemKind } from "@/lib/bindings";
+import { fullEdits, isPristine, toneIsNeutral } from "@/lib/edits";
+import { cn, plural } from "@/lib/utils";
+import { useApp } from "@/store";
+import { Card, SettingRow, Slider, Switch } from "./controls";
+import { useHint } from "./Hint";
+
+const btn =
+  "flex h-8 items-center gap-1.5 rounded-lg border border-[var(--hairline)] px-3 text-[12.5px] whitespace-nowrap transition-colors hover:bg-signal-soft disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-3.5 [&_svg]:text-muted-foreground";
+
+const KIND_LABEL: Record<ItemKind, string> = { photo: "Photo", receipt: "Receipt", card: "Card", document: "Document", unknown: "Item" };
+
+function usePage() {
+  const { session, selectedPage, draft } = useApp();
+  const doc = session?.pages.find((p) => p.id === selectedPage) ?? null;
+  const edits = useMemo(() => (doc ? (draft?.page === doc.id ? draft.edits : fullEdits(doc.edits)) : null), [doc, draft]);
+  return { doc, edits };
+}
+
+function Spinner({ on, children }: { on: boolean; children: React.ReactNode }) {
+  return on ? <Loader2 className="animate-spin" /> : <>{children}</>;
+}
+
+function GeometryCard() {
+  const { doc, edits } = usePage();
+  const { straighten, setEdits, setCropping, cropping, resetEdits, working, progress } = useApp();
+  const hint = useHint("straighten", "left", !!doc);
+  if (!doc || !edits) return null;
+  const busy = !!working || !!progress;
+  const changed = Math.abs(edits.deskewDeg) >= 0.01 || !!edits.crop;
+  const c = edits.crop;
+  const w = c ? Math.round(((c.width * (edits.quarterTurns % 2 ? doc.heightPx : doc.widthPx)) / doc.dpi) * 25.4) : 0;
+  const h = c ? Math.round(((c.height * (edits.quarterTurns % 2 ? doc.widthPx : doc.heightPx)) / doc.dpi) * 25.4) : 0;
+  return (
+    <Card
+      title="Straighten & crop"
+      icon={<Crop />}
+      action={
+        changed && (
+          <button type="button" className="text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => void resetEdits("geometry")} disabled={busy}>
+            Reset
+          </button>
+        )
+      }
+    >
+      {hint.bubble}
+      <div className="flex flex-wrap gap-2">
+        <button ref={hint.ref} type="button" className={btn} onClick={() => void straighten()} disabled={busy}>
+          <Spinner on={working === "straighten"}>
+            <Wand2 />
+          </Spinner>
+          Straighten
+        </button>
+        <button type="button" className={cn(btn, cropping && "border-signal bg-signal-soft")} aria-pressed={cropping} onClick={() => setCropping(!cropping)} disabled={busy && !cropping}>
+          <Crop /> {cropping ? "Cropping…" : "Crop"}
+        </button>
+      </div>
+      <div className="grid gap-1">
+        <span className="text-[11.5px] text-muted-foreground">Tilt</span>
+        <Slider
+          label="Tilt"
+          value={edits.deskewDeg}
+          min={-15}
+          max={15}
+          step={0.1}
+          onChange={(v) => setEdits({ deskewDeg: Math.abs(v) < 0.05 ? 0 : v }, "Tilt")}
+          format={(v) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(1)}°`}
+        />
+      </div>
+      {c && (
+        <span className="animate-fade flex h-7 w-fit items-center gap-1.5 rounded-full bg-signal-soft pr-1 pl-2.5 text-[11.5px]">
+          <Crop className="size-3 text-signal" aria-hidden />
+          Cropped to <span className="font-mono tabular-nums">{w}×{h} mm</span>
+          <button type="button" aria-label="Remove the crop" title="Remove the crop" className="grid size-5 place-items-center rounded-full hover:bg-foreground/10" onClick={() => setEdits({ crop: null }, "Remove crop")}>
+            <X className="size-3" />
+          </button>
+        </span>
+      )}
+      {cropping && <span className="text-[11.5px] leading-snug text-muted-foreground">Drag the corners on the page, then press Enter. Esc keeps the page as it was.</span>}
+    </Card>
+  );
+}
+
+function ToneCard() {
+  const { doc, edits } = usePage();
+  const { setEdits, resetEdits, working, progress } = useApp();
+  if (!doc || !edits) return null;
+  const busy = !!working || !!progress;
+  const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.round(Math.abs(v) * 100)}`;
+  return (
+    <Card
+      title="Tone"
+      icon={<SunMedium />}
+      action={
+        !toneIsNeutral(edits) && (
+          <button type="button" className="text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => void resetEdits("tone")} disabled={busy}>
+            Reset
+          </button>
+        )
+      }
+    >
+      <SettingRow title="Clean paper" hint="Turns grey paper white and lifts the scanner's cast.">
+        <Switch label="Clean paper" checked={edits.whiten} onChange={(v) => setEdits({ whiten: v }, v ? "Clean paper" : "Undo clean paper")} />
+      </SettingRow>
+      {(
+        [
+          ["Brightness", "brightness", -1, 1, 0.02, signed],
+          ["Contrast", "contrast", -1, 1, 0.02, signed],
+          ["Midtones", "gamma", 0.4, 2.5, 0.05, (v: number) => v.toFixed(2)],
+        ] as const
+      ).map(([label, key, min, max, step, format]) => (
+        <div key={key} className="grid gap-1">
+          <span className="text-[11.5px] text-muted-foreground">{label}</span>
+          <Slider label={label} value={edits[key]} min={min} max={max} step={step} onChange={(v) => setEdits({ [key]: v }, label)} format={format} />
+        </div>
+      ))}
+    </Card>
+  );
+}
+
+function ItemsCard() {
+  const { doc } = usePage();
+  const { split, findItems, applySplit, cancelSplit, removeItem, working, progress, prefs, setPref } = useApp();
+  const hint = useHint("find-items", "left", !!doc && !split);
+  if (!doc) return null;
+  const busy = !!working || !!progress;
+  const mine = split?.page === doc.id ? split : null;
+  return (
+    <Card title="Items on the glass" icon={<Images />}>
+      {hint.bubble}
+      {!mine ? (
+        <>
+          <span className="text-[11.5px] leading-snug text-muted-foreground">Several photos or receipts in one scan? Find them and give each its own straight page.</span>
+          <button ref={hint.ref} type="button" className={cn(btn, "w-fit")} onClick={() => void findItems()} disabled={busy}>
+            <Spinner on={working === "detect"}>
+              <ScanText />
+            </Spinner>
+            Find items
+          </button>
+        </>
+      ) : (
+        <>
+          <ul className="grid gap-1" aria-label="Items found">
+            {mine.items.map((r, i) => (
+              <li key={r.id} className="group/item flex h-8 items-center gap-2 rounded-lg px-2 text-[12.5px] hover:bg-foreground/[0.04]">
+                <span className="grid size-5 place-items-center rounded-full bg-detect/15 font-mono text-[10.5px] text-detect tabular-nums">{i + 1}</span>
+                <span>{KIND_LABEL[r.kind]}</span>
+                <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                  {Math.abs(r.angleDeg ?? 0) < 0.1 ? "straight" : `${(r.angleDeg ?? 0) > 0 ? "+" : "−"}${Math.abs(r.angleDeg ?? 0).toFixed(1)}°`}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Leave out item ${i + 1}`}
+                  title="Leave this one out"
+                  onClick={() => removeItem(r.id)}
+                  className="ml-auto grid size-6 place-items-center rounded-md text-muted-foreground opacity-0 group-hover/item:opacity-100 hover:bg-foreground/10 hover:text-foreground focus-visible:opacity-100"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <SettingRow title="A group per kind" hint="Photos, Receipts … instead of in place of this page.">
+            <Switch label="A group per kind" checked={prefs.splitByKind} onChange={(v) => setPref("splitByKind", v)} />
+          </SettingRow>
+          <span className="text-[11.5px] leading-snug text-muted-foreground">Drag a frame to fix it, or its handle to turn it.</span>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void applySplit()}
+              disabled={busy}
+              className="cta-glow flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-[13px] font-medium text-primary-foreground disabled:opacity-50"
+            >
+              {working === "split" ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} Split into {plural(mine.items.length, "page")}
+            </button>
+            <button type="button" className={btn + " h-9"} onClick={cancelSplit} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+function TextCard() {
+  const { doc } = usePage();
+  const { ocr, readText, turnUpright, working, progress, prefs, setPref } = useApp();
+  const [copied, setCopied] = useState(false);
+  const hint = useHint("read-text", "left", !!doc && !!ocr && !doc.ocrText);
+  if (!doc || ocr === undefined) return null;
+  const busy = !!working || !!progress;
+  if (!ocr || (!ocr.languages.length && !ocr.orientation))
+    return (
+      <Card title="Text" icon={<FileText />}>
+        <span className="text-[11.5px] leading-snug text-muted-foreground">
+          To read text from pages, install Tesseract (package <span className="font-mono">tesseract</span> and a language such as <span className="font-mono">tesseract-data-eng</span>). It runs on this computer; nothing is uploaded.
+        </span>
+      </Card>
+    );
+  const lang = prefs.ocrLanguage && ocr.languages.includes(prefs.ocrLanguage) ? prefs.ocrLanguage : (ocr.languages.find((l) => l === "eng") ?? ocr.languages[0]);
+  const copy = async () => {
+    await navigator.clipboard.writeText(doc.ocrText ?? "");
+    setCopied(true);
+    toast.success("Text copied");
+    window.setTimeout(() => setCopied(false), 1600);
+  };
+  return (
+    <Card title="Text" icon={<FileText />}>
+      {hint.bubble}
+      <div className="flex flex-wrap items-center gap-2">
+        {ocr.languages.length > 0 && (
+          <button ref={hint.ref} type="button" className={btn} onClick={() => void readText()} disabled={busy}>
+            <Spinner on={working === "ocr"}>
+              <ScanText />
+            </Spinner>
+            {doc.ocrText != null ? "Read again" : "Read text"}
+          </button>
+        )}
+        {ocr.languages.length > 1 && (
+          <select aria-label="Language of the text" className="field h-8 w-auto min-w-0 py-0 font-mono text-[12px]" value={lang} onChange={(e) => setPref("ocrLanguage", e.target.value)}>
+            {ocr.languages.map((l) => (
+              <option key={l} value={l}>
+                {l}
+              </option>
+            ))}
+          </select>
+        )}
+        {ocr.orientation && (
+          <button type="button" className={btn} onClick={() => void turnUpright()} disabled={busy} title="Turn the page so its text reads upright">
+            <Spinner on={working === "orient"}>
+              <RotateCcw />
+            </Spinner>
+            Turn upright
+          </button>
+        )}
+      </div>
+      {doc.ocrText != null &&
+        (doc.ocrText ? (
+          <div className="animate-fade relative">
+            <pre className="max-h-48 overflow-y-auto rounded-lg border border-[var(--hairline)] bg-background/50 p-2.5 pr-9 font-sans text-[12px] leading-relaxed whitespace-pre-wrap">{doc.ocrText}</pre>
+            <button type="button" onClick={() => void copy()} className="icon-btn absolute top-1 right-1" aria-label="Copy text" title="Copy text">
+              {copied ? <Check className="size-3.5 text-signal" /> : <Copy className="size-3.5" />}
+            </button>
+          </div>
+        ) : (
+          <span className="text-[11.5px] text-muted-foreground">No text found on this page.</span>
+        ))}
+      {!ocr.languages.length && <span className="text-[11.5px] leading-snug text-muted-foreground">Add a Tesseract language to read text.</span>}
+    </Card>
+  );
+}
+
+export function PagePanel() {
+  const { doc, edits } = usePage();
+  const { setComparing, comparing } = useApp();
+  const hint = useHint("compare", "left", !!edits && !isPristine(edits));
+  if (!doc || !edits)
+    return <p className="px-2 py-6 text-center text-[12.5px] text-muted-foreground">Select a page to straighten, crop or clean it up.</p>;
+  return (
+    <>
+      {!isPristine(edits) && (
+        <>
+          {hint.bubble}
+          <button
+            ref={hint.ref}
+            type="button"
+            className={cn(btn, "animate-fade w-full shrink-0 justify-center", comparing && "border-signal bg-signal-soft")}
+            onPointerDown={() => setComparing(true)}
+            onPointerUp={() => setComparing(false)}
+            onPointerLeave={() => comparing && setComparing(false)}
+            onKeyDown={(e) => (e.key === " " || e.key === "Enter") && !e.repeat && setComparing(true)}
+            onKeyUp={(e) => (e.key === " " || e.key === "Enter") && setComparing(false)}
+            title="Hold to see the scan as it came (\\)"
+          >
+            <Eye /> Hold to compare with the original
+          </button>
+        </>
+      )}
+      <GeometryCard />
+      <ToneCard />
+      <ItemsCard />
+      <TextCard />
+    </>
+  );
+}

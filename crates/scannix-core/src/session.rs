@@ -18,8 +18,9 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::grouping::Placement;
+use crate::imaging::edit::apply_edits;
 use crate::imaging::fit_within;
-use crate::model::{DocumentGroup, GroupId, PageDocument, PageId};
+use crate::model::{DocumentGroup, GroupId, ItemKind, PageDocument, PageEdits, PageId};
 use crate::{Error, Result};
 
 pub const VIEW_MAX_SIDE: u32 = 2400;
@@ -190,6 +191,57 @@ impl Session {
         Ok(())
     }
 
+    pub fn set_edits(&mut self, page: PageId, edits: PageEdits) -> Result<()> {
+        self.pages.iter_mut().find(|p| p.id == page).ok_or(Error::PageNotFound)?.edits = edits;
+        Ok(())
+    }
+
+    pub fn set_ocr_text(&mut self, page: PageId, text: Option<String>) -> Result<()> {
+        self.pages.iter_mut().find(|p| p.id == page).ok_or(Error::PageNotFound)?.ocr_text = text;
+        Ok(())
+    }
+
+    /// Replace a page by the items cut out of it. With `by_kind`, items go to a group per kind
+    /// ("Photos", "Receipts" …, reused when one exists); otherwise they take the page's place.
+    /// The parent page leaves the session (Undo brings it back).
+    pub fn replace_with_split(&mut self, parent: PageId, children: Vec<PageDocument>, by_kind: bool) -> Result<()> {
+        if children.is_empty() {
+            return Err(Error::Invalid("there is nothing to split".into()));
+        }
+        let gi = self.groups.iter().position(|g| g.pages.contains(&parent)).ok_or(Error::PageNotFound)?;
+        let at = self.groups[gi].pages.iter().position(|p| *p == parent).unwrap();
+        self.groups[gi].pages.remove(at);
+        self.pages.retain(|p| p.id != parent);
+        if by_kind {
+            let mut after = gi;
+            for child in children {
+                let name = match child.kind {
+                    ItemKind::Photo => "Photos",
+                    ItemKind::Receipt => "Receipts",
+                    ItemKind::Card => "Cards",
+                    ItemKind::Document => "Documents",
+                    ItemKind::Unknown => "Other items",
+                };
+                let target = match self.groups.iter().position(|g| g.name == name) {
+                    Some(i) => i,
+                    None => {
+                        after += 1;
+                        self.groups.insert(after, DocumentGroup::new(name));
+                        after
+                    }
+                };
+                self.groups[target].pages.push(child.id);
+                self.pages.push(child);
+            }
+        } else {
+            for (i, child) in children.into_iter().enumerate() {
+                self.groups[gi].pages.insert(at + i, child.id);
+                self.pages.push(child);
+            }
+        }
+        Ok(())
+    }
+
     /// Delete a page outright (from a group or the bin).
     pub fn delete_page(&mut self, page: PageId) -> Result<()> {
         if self.page(page).is_none() {
@@ -210,21 +262,25 @@ impl Default for Session {
     }
 }
 
-fn turn(img: DynamicImage, quarter_turns: u8) -> DynamicImage {
-    match quarter_turns % 4 {
-        1 => img.rotate90(),
-        2 => img.rotate180(),
-        3 => img.rotate270(),
-        _ => img,
-    }
-}
-
 /// Which rendition of a page to read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rendition {
     Raw,
     View,
     Thumb,
+}
+
+/// The page as shown, at most `VIEW_MAX_SIDE` on its long side. Turning and tone are cheap at view
+/// size; straightening and cropping start from the full scan so a crop stays sharp.
+pub fn render_view(raw: &DynamicImage, edits: &PageEdits) -> DynamicImage {
+    if edits.crop.is_some() || edits.deskew_deg.abs() > 0.01 {
+        // Only as many pixels as the cropped view needs: rotating the full scan is slow.
+        let share = edits.crop.map_or(1.0, |c| c.width.max(c.height).clamp(0.05, 1.0));
+        let base = fit_within(raw, (VIEW_MAX_SIDE as f32 / share).ceil() as u32);
+        fit_within(&apply_edits(&base, edits), VIEW_MAX_SIDE)
+    } else {
+        apply_edits(&fit_within(raw, VIEW_MAX_SIDE), edits)
+    }
 }
 
 /// Sessions on disk under one root (normally `~/.cache/scannix/sessions`).
@@ -291,16 +347,16 @@ impl SessionStore {
 
     /// Store the raw scan untouched, plus view and thumbnail renditions turned by
     /// `quarter_turns` (clockwise). Blocking: call from a blocking thread.
-    pub fn write_page_images(&self, session: Uuid, page: PageId, img: &DynamicImage, quarter_turns: u8) -> Result<()> {
+    pub fn write_page_images(&self, session: Uuid, page: PageId, img: &DynamicImage, edits: &PageEdits) -> Result<()> {
         let raw = self.page_path(session, page, Rendition::Raw);
         fs::create_dir_all(raw.parent().unwrap())?;
         img.save_with_format(&raw, image::ImageFormat::Png)?;
-        self.write_renditions(session, page, img, quarter_turns)
+        self.write_renditions(session, page, img, edits)
     }
 
     /// (Re)build the view and thumbnail of a page from its raw image.
-    pub fn write_renditions(&self, session: Uuid, page: PageId, raw: &DynamicImage, quarter_turns: u8) -> Result<()> {
-        let view = turn(fit_within(raw, VIEW_MAX_SIDE), quarter_turns);
+    pub fn write_renditions(&self, session: Uuid, page: PageId, raw: &DynamicImage, edits: &PageEdits) -> Result<()> {
+        let view = render_view(raw, edits);
         for (r, img) in [(Rendition::View, view.clone()), (Rendition::Thumb, fit_within(&view, THUMB_MAX_SIDE))] {
             let p = self.page_path(session, page, r);
             fs::create_dir_all(p.parent().unwrap())?;
@@ -309,14 +365,21 @@ impl SessionStore {
         Ok(())
     }
 
-    /// Rebuild the renditions of pages whose rotation differs between `before` and `after`
+    /// A view-sized image built on demand: the page with `edits` applied (used for the
+    /// before/after comparison and while choosing a crop). Blocking.
+    pub fn render_on_demand(&self, session: Uuid, page: PageId, edits: &PageEdits) -> Result<DynamicImage> {
+        let raw = image::open(self.page_path(session, page, Rendition::Raw))?;
+        Ok(render_view(&raw, edits))
+    }
+
+    /// Rebuild the renditions of pages whose edits differ between `before` and `after`
     /// (after a rotate, undo or redo). Blocking: call from a blocking thread.
     pub fn sync_renditions(&self, before: &Session, after: &Session) -> Result<()> {
         for p in &after.pages {
-            let changed = before.page(p.id).is_some_and(|old| old.edits.quarter_turns != p.edits.quarter_turns);
+            let changed = before.page(p.id).is_some_and(|old| old.edits != p.edits);
             if changed {
                 let raw = image::open(self.page_path(after.id, p.id, Rendition::Raw))?;
-                self.write_renditions(after.id, p.id, &raw, p.edits.quarter_turns)?;
+                self.write_renditions(after.id, p.id, &raw, &p.edits)?;
             }
         }
         Ok(())
@@ -382,6 +445,7 @@ mod tests {
             edits: PageEdits::default(),
             blank: None,
             kind: ItemKind::Document,
+            ocr_text: None,
         }
     }
 
@@ -459,7 +523,7 @@ mod tests {
         let mut s = Session::new();
         let p = page();
         let pid = p.id;
-        store.write_page_images(s.id, pid, &DynamicImage::new_rgb8(40, 30), 0).unwrap();
+        store.write_page_images(s.id, pid, &DynamicImage::new_rgb8(40, 30), &PageEdits::default()).unwrap();
         s.add_page(p, Placement::Append);
         let before = s.clone();
         s.rotate_page(pid, -1).unwrap();
@@ -472,13 +536,32 @@ mod tests {
     }
 
     #[test]
+    fn split_replaces_the_page_in_place_or_by_kind() {
+        let mut s = Session::new();
+        let (a, b) = (page(), page());
+        let (ida, idb) = (a.id, b.id);
+        s.add_page(a, Placement::Append);
+        s.add_page(b, Placement::Append);
+        let kids = |kinds: &[ItemKind]| kinds.iter().map(|k| PageDocument { kind: *k, ..page() }).collect::<Vec<_>>();
+        let c = kids(&[ItemKind::Photo, ItemKind::Receipt]);
+        let ids: Vec<_> = c.iter().map(|p| p.id).collect();
+        s.replace_with_split(ida, c, false).unwrap();
+        assert_eq!(s.groups[0].pages, vec![ids[0], ids[1], idb]);
+        assert!(s.page(ida).is_none());
+
+        s.replace_with_split(idb, kids(&[ItemKind::Photo, ItemKind::Photo, ItemKind::Receipt]), true).unwrap();
+        let names: Vec<_> = s.groups.iter().map(|g| (g.name.as_str(), g.pages.len())).collect();
+        assert_eq!(names, vec![("Document 1", 2), ("Photos", 2), ("Receipts", 1)]);
+    }
+
+    #[test]
     fn store_round_trips_and_reopens_latest() {
         let tmp = tempfile::tempdir().unwrap();
         let store = SessionStore::new(tmp.path());
         let mut s = store.open_latest_or_new().unwrap();
         let p = page();
         let pid = p.id;
-        store.write_page_images(s.id, pid, &DynamicImage::new_rgb8(40, 30), 1).unwrap();
+        store.write_page_images(s.id, pid, &DynamicImage::new_rgb8(40, 30), &PageEdits { quarter_turns: 1, ..Default::default() }).unwrap();
         s.add_page(p, Placement::Append);
         store.save(&s).unwrap();
         let again = store.open_latest_or_new().unwrap();

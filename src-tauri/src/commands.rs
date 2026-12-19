@@ -4,12 +4,14 @@ use std::sync::Arc;
 
 use scannix_core::Error;
 use scannix_core::history::HistoryState;
+use scannix_core::imaging::{self, ocr::OcrSupport};
 use scannix_core::model::{
-    DuplexMode, GroupId, PageId, PresetId, ScanSettings, ScannerCapabilities, ScannerInfo, ScannerStatus, WorkflowPreset,
+    DetectedRegion, DuplexMode, GroupId, PageDocument, PageEdits, PageId, PageOrigin, PresetId, ScanSettings, ScannerCapabilities,
+    ScannerInfo, ScannerStatus, WorkflowPreset,
 };
 use scannix_core::settings::AppSettings;
 use scannix_core::scan::{self, Emit, Preview, ScanEvent, ScanOutcome, ScanRequest};
-use scannix_core::session::Session;
+use scannix_core::session::{Rendition, Session};
 use serde::Serialize;
 use tauri::State;
 use tauri::ipc::Channel;
@@ -298,9 +300,9 @@ async fn edit(state: &AppState, label: Option<&str>, f: impl FnOnce(&mut Session
     Ok(EditResult { session: s.clone(), history: h.state() })
 }
 
-/// Rebuild page renditions whose rotation changed (off the async threads).
+/// Rebuild page renditions whose edits changed (off the async threads).
 async fn sync_renditions(state: &AppState, before: &Session, after: &Session) -> CmdResult<()> {
-    let needs = after.pages.iter().any(|p| before.page(p.id).is_some_and(|o| o.edits.quarter_turns != p.edits.quarter_turns));
+    let needs = after.pages.iter().any(|p| before.page(p.id).is_some_and(|o| o.edits != p.edits));
     if !needs {
         return Ok(());
     }
@@ -425,10 +427,10 @@ pub fn save_preset(state: State<'_, AppState>, preset: WorkflowPreset) -> CmdRes
     Ok(state.presets.get().0)
 }
 
-/// Save the current scan choices as a new preset (AI and export options start at their defaults).
+/// Save the current scan choices as a new preset (export options start at their defaults).
 #[tauri::command]
-pub fn create_preset(state: State<'_, AppState>, name: String, request: ScanRequest) -> CmdResult<Vec<WorkflowPreset>> {
-    let preset = WorkflowPreset {
+pub fn create_preset(state: State<'_, AppState>, name: String, request: ScanRequest, split_items: bool) -> CmdResult<Vec<WorkflowPreset>> {
+    let mut preset = WorkflowPreset {
         id: uuid::Uuid::new_v4(),
         name,
         scan: request.settings,
@@ -438,6 +440,8 @@ pub fn create_preset(state: State<'_, AppState>, name: String, request: ScanRequ
         ai: Default::default(),
         export: Default::default(),
     };
+    preset.ai.auto_straighten = request.auto_straighten;
+    preset.ai.split_multiple = split_items;
     save_preset(state, preset)
 }
 
@@ -452,4 +456,131 @@ pub fn update_support() -> UpdateSupport {
     // Only an AppImage can replace itself; packages are updated by the system's package manager.
     let self_update = !cfg!(target_os = "linux") || std::env::var_os("APPIMAGE").is_some();
     UpdateSupport { self_update }
+}
+
+// ── Clean-up and computer vision (Phase 4) ──────────────────────────────────────────────────────
+
+/// Run blocking image work off the async threads.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, Error> + Send + 'static) -> CmdResult<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?.map_err(msg)
+}
+
+/// The raw scan of a page in the current session.
+async fn raw_of(state: &AppState, page: PageId) -> CmdResult<(uuid::Uuid, PageDocument, image::DynamicImage)> {
+    let (sid, doc) = {
+        let s = state.ctx.session.lock().await;
+        (s.id, s.page(page).cloned().ok_or_else(|| msg(Error::PageNotFound))?)
+    };
+    let path = state.ctx.store.page_path(sid, page, Rendition::Raw);
+    let img = blocking(move || Ok(image::open(path)?)).await?;
+    Ok((sid, doc, img))
+}
+
+/// Replace a page's edits (straighten, crop, tone, turns). One Undo step per call.
+#[tauri::command]
+pub async fn set_page_edits(state: State<'_, AppState>, page: PageId, edits: PageEdits, label: Option<String>) -> CmdResult<EditResult> {
+    let label = label.unwrap_or_else(|| "Adjust page".into());
+    edit(&state, Some(&label), |s| s.set_edits(page, edits)).await
+}
+
+/// Straighten pages and crop the background around them. Pages that already look straight keep
+/// their edits.
+#[tauri::command]
+pub async fn auto_straighten(state: State<'_, AppState>, pages: Vec<PageId>) -> CmdResult<EditResult> {
+    let mut found = Vec::new();
+    for page in pages {
+        let (_, doc, raw) = raw_of(&state, page).await?;
+        if let Some((deskew, crop)) = blocking(move || Ok(imaging::edit::auto_straighten(&raw))).await? {
+            found.push((page, PageEdits { deskew_deg: deskew, crop, ..doc.edits }));
+        }
+    }
+    edit(&state, Some("Straighten"), |s| found.into_iter().try_for_each(|(p, e)| s.set_edits(p, e))).await
+}
+
+/// Items lying on a flatbed scan. Corners are in raw-scan pixels.
+#[tauri::command]
+pub async fn detect_items(state: State<'_, AppState>, page: PageId) -> CmdResult<Vec<DetectedRegion>> {
+    let (_, doc, raw) = raw_of(&state, page).await?;
+    blocking(move || Ok(imaging::detect::detect_items(&raw, doc.dpi))).await
+}
+
+/// Cut the given regions out of a page as new pages and put them where the page was (or in a
+/// group per kind). The original page goes; Undo brings it back.
+#[tauri::command]
+pub async fn apply_split(state: State<'_, AppState>, page: PageId, regions: Vec<DetectedRegion>, by_kind: bool) -> CmdResult<EditResult> {
+    if regions.is_empty() {
+        return Err("Mark at least one item to split.".into());
+    }
+    let (sid, doc, raw) = raw_of(&state, page).await?;
+    let store = state.ctx.store.clone();
+    let children = blocking(move || {
+        let mut out = Vec::new();
+        for mut r in regions {
+            if r.corners.len() != 4 {
+                return Err(Error::Invalid("an item needs four corners".into()));
+            }
+            // The user may have turned the box: the tilt follows its top edge.
+            let (a, b) = (r.corners[0], r.corners[1]);
+            r.angle_deg = -(b.y - a.y).atan2(b.x - a.x).to_degrees();
+            let img = imaging::edit::extract_region(&raw, &r);
+            let id = uuid::Uuid::new_v4();
+            let edits = PageEdits::default();
+            store.write_page_images(sid, id, &img, &edits)?;
+            out.push(PageDocument {
+                id,
+                width_px: img.width(),
+                height_px: img.height(),
+                dpi: doc.dpi,
+                color_mode: doc.color_mode,
+                side: doc.side,
+                scanned_at: doc.scanned_at,
+                origin: PageOrigin::Split { parent: doc.id },
+                edits,
+                blank: None,
+                kind: r.kind,
+                ocr_text: None,
+            });
+        }
+        Ok(out)
+    })
+    .await?;
+    edit(&state, Some("Split items"), |s| s.replace_with_split(page, children, by_kind)).await
+}
+
+/// What the system's Tesseract offers; `None` when it isn't installed.
+#[tauri::command]
+pub async fn ocr_support() -> CmdResult<Option<OcrSupport>> {
+    blocking(|| Ok(imaging::ocr::support())).await
+}
+
+/// Read the text on pages (as the user sees them) and keep it with each page.
+#[tauri::command]
+pub async fn recognise_text(state: State<'_, AppState>, pages: Vec<PageId>, languages: String) -> CmdResult<EditResult> {
+    if !languages.split('+').all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+        return Err("That language code isn't valid.".into());
+    }
+    let mut texts = Vec::new();
+    for page in pages {
+        let (_, doc, raw) = raw_of(&state, page).await?;
+        let langs = languages.clone();
+        let text = blocking(move || imaging::ocr::recognise(&imaging::edit::apply_edits(&raw, &doc.edits), &langs)).await?;
+        texts.push((page, text));
+    }
+    edit(&state, Some("Read text"), |s| texts.into_iter().try_for_each(|(p, t)| s.set_ocr_text(p, Some(t)))).await
+}
+
+/// Turn pages so their text is upright (needs Tesseract's orientation model).
+#[tauri::command]
+pub async fn auto_orient(state: State<'_, AppState>, pages: Vec<PageId>) -> CmdResult<EditResult> {
+    let mut turns = Vec::new();
+    for page in pages {
+        let (_, doc, raw) = raw_of(&state, page).await?;
+        let shown = doc.edits.clone();
+        if let Some(t) = blocking(move || imaging::ocr::orientation(&imaging::edit::apply_edits(&raw, &shown))).await?
+            && t != 0
+        {
+            turns.push((page, t as i8));
+        }
+    }
+    edit(&state, Some("Turn upright"), |s| turns.into_iter().try_for_each(|(p, t)| s.rotate_page(p, t))).await
 }

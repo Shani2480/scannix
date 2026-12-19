@@ -13,6 +13,7 @@ import {
   ScanLine,
   Search,
   SlidersHorizontal,
+  ScanText,
   Sparkles,
   Trash2,
   Wand2,
@@ -28,7 +29,7 @@ import { LookPicker, SegTrack, SettingRow, Switch } from "./controls";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode; title: string; intro: string; keywords: string }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette className="size-4" />, title: "Appearance", intro: "How Scannix looks. Changes apply at once.", keywords: "theme dark light glass transparency look" },
-  { id: "scanning", label: "Scanning", icon: <SlidersHorizontal className="size-4" />, title: "Scanning", intro: "Presets and optional smart features.", keywords: "preset presets ai models smart split deskew" },
+  { id: "scanning", label: "Scanning", icon: <SlidersHorizontal className="size-4" />, title: "Scanning", intro: "Presets and optional smart features.", keywords: "preset presets ai models smart split deskew straighten crop items ocr text tesseract language" },
   { id: "scanners", label: "Scanners", icon: <ScanLine className="size-4" />, title: "Scanners", intro: "Scanners Scannix found, and the ones you added by address.", keywords: "scanner network usb sane address ip forget add" },
   { id: "hints", label: "Feature hints", icon: <Sparkles className="size-4" />, title: "Feature hints", intro: "Small “New: …” notes that point out features you may not know yet.", keywords: "hints tips new help" },
   { id: "updates", label: "Updates & about", icon: <Download className="size-4" />, title: "Updates & about", intro: "Version, what's new, and new releases.", keywords: "update version release notes about license" },
@@ -101,7 +102,7 @@ function PresetLine({ p, current }: { p: WorkflowPreset; current: boolean }) {
 }
 
 function ScanningPage() {
-  const { presets, prefs, savePreset, settings, updateSettings } = useApp();
+  const { presets, prefs, savePreset, settings, updateSettings, setPref, ocr } = useApp();
   const [name, setName] = useState("");
   return (
     <div className="settings-grid">
@@ -128,6 +129,48 @@ function ScanningPage() {
           </button>
         </form>
       </section>
+      <section className="settings-card">
+        <h4>
+          <Sparkles className="size-4 text-[var(--detect)]" /> Clean-up while scanning
+        </h4>
+        <SettingRow title="Straighten feeder pages" hint="Fixes crooked pages and trims the edges as they arrive.">
+          <Switch label="Straighten feeder pages" checked={prefs.autoStraighten} onChange={(v) => setPref("autoStraighten", v)} />
+        </SettingRow>
+        <SettingRow title="Find items on the glass" hint="After a glass scan, frame each photo or receipt for splitting.">
+          <Switch label="Find items on the glass" checked={prefs.findItems} onChange={(v) => setPref("findItems", v)} />
+        </SettingRow>
+      </section>
+      <section className="settings-card">
+        <h4>
+          <ScanText className="size-4 text-[var(--detect)]" /> Reading text
+        </h4>
+        {ocr ? (
+          <>
+            <p>Uses Tesseract on this computer; nothing is uploaded.</p>
+            {ocr.languages.length > 0 ? (
+              <label className="grid gap-1.5 text-[13px]">
+                Language of your pages
+                <select
+                  className="field font-mono"
+                  value={prefs.ocrLanguage && ocr.languages.includes(prefs.ocrLanguage) ? prefs.ocrLanguage : (ocr.languages.find((l) => l === "eng") ?? ocr.languages[0])}
+                  onChange={(e) => setPref("ocrLanguage", e.target.value)}
+                >
+                  {ocr.languages.map((l) => (
+                    <option key={l} value={l}>
+                      {l}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <p>No text languages are installed yet: add one such as tesseract-data-eng.</p>
+            )}
+            <p>{ocr.orientation ? "Turn upright is available." : "Install tesseract-data-osd to turn pages upright automatically."}</p>
+          </>
+        ) : (
+          <p>Install Tesseract (with a language such as tesseract-data-eng) to read text from pages. It runs on this computer.</p>
+        )}
+      </section>
       <section className="settings-card wide">
         <SettingRow
           title={
@@ -135,7 +178,7 @@ function ScanningPage() {
               <Wand2 className="size-4 text-[var(--detect)]" /> Optional AI models
             </span>
           }
-          hint="Lets Scannix download small extra models for hard pages. Straightening and splitting photos work without them. Off: nothing is ever downloaded."
+          hint="Not needed today: straightening, splitting photos and reading text all work without extra models. If optional models are added later, they download only while this is on."
         >
           <Switch label="Optional AI models" checked={settings.aiModels} onChange={(v) => updateSettings({ aiModels: v })} />
         </SettingRow>

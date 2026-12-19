@@ -56,10 +56,30 @@ export const commands = {
 	listPresets: (options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("list_presets", undefined, options),
 	/** Add a preset, or replace the one with the same id. Returns the new list. */
 	savePreset: (preset: WorkflowPreset, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("save_preset", { preset }, options),
-	/** Save the current scan choices as a new preset (AI and export options start at their defaults). */
-	createPreset: (name: string, request: ScanRequest, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("create_preset", { name, request }, options),
+	/** Save the current scan choices as a new preset (export options start at their defaults). */
+	createPreset: (name: string, request: ScanRequest, splitItems: boolean, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("create_preset", { name, request, splitItems }, options),
 	deletePreset: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("delete_preset", { id }, options),
 	updateSupport: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateSupport>("update_support", undefined, options),
+	/** Replace a page's edits (straighten, crop, tone, turns). One Undo step per call. */
+	setPageEdits: (page: string, edits: PageEdits, label: string | null, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("set_page_edits", { page, edits, label }, options),
+	/**
+	 * Straighten pages and crop the background around them. Pages that already look straight keep
+	 * their edits.
+	 */
+	autoStraighten: (pages: string[], options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("auto_straighten", { pages }, options),
+	/** Items lying on a flatbed scan. Corners are in raw-scan pixels. */
+	detectItems: (page: string, options?: InvokeOptions) => __TAURI_INVOKE<DetectedRegion[]>("detect_items", { page }, options),
+	/**
+	 * Cut the given regions out of a page as new pages and put them where the page was (or in a
+	 * group per kind). The original page goes; Undo brings it back.
+	 */
+	applySplit: (page: string, regions: DetectedRegion[], byKind: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("apply_split", { page, regions, byKind }, options),
+	/** What the system's Tesseract offers; `None` when it isn't installed. */
+	ocrSupport: (options?: InvokeOptions) => __TAURI_INVOKE<OcrSupport | null>("ocr_support", undefined, options),
+	/** Read the text on pages (as the user sees them) and keep it with each page. */
+	recogniseText: (pages: string[], languages: string, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("recognise_text", { pages, languages }, options),
+	/** Turn pages so their text is upright (needs Tesseract's orientation model). */
+	autoOrient: (pages: string[], options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("auto_orient", { pages }, options),
 };
 
 /** Built-in Tauri events */
@@ -165,6 +185,24 @@ export type ColorMode = "color" | "grayscale" |
 /**  1-bit black and white. */
 "blackWhite";
 
+/**  A crop as fractions (0–1) of the straightened image, so it survives resizing. */
+export type CropRect = {
+	x: number | null,
+	y: number | null,
+	width: number | null,
+	height: number | null,
+};
+
+/**  A detected item on a flatbed scan (multi-photo split). */
+export type DetectedRegion = {
+	id: string,
+	/**  Four corners in raw-image pixels, clockwise from top-left. */
+	corners: Point[],
+	angleDeg: number | null,
+	kind: ItemKind,
+	confidence: number | null,
+};
+
 /**  A named stack of pages that exports as one document. */
 export type DocumentGroup = {
 	id: string,
@@ -240,6 +278,14 @@ export type InputSource = "flatbed" |
 /**  What a page or detected item looks like. */
 export type ItemKind = "document" | "photo" | "receipt" | "card" | "unknown";
 
+/**  What the installed Tesseract can do. */
+export type OcrSupport = {
+	/**  Text languages installed (e.g. "eng"), excluding the orientation model. */
+	languages: string[],
+	/**  The orientation model (`osd`) is installed. */
+	orientation: boolean,
+};
+
 /**  One page in a session: a raw scan plus its edits. */
 export type PageDocument = {
 	id: string,
@@ -253,19 +299,32 @@ export type PageDocument = {
 	edits: PageEdits,
 	blank?: BlankScore | null,
 	kind: ItemKind,
+	/**  Text read by OCR (Tesseract), if it was run. */
+	ocrText?: string | null,
 };
 
-/**  Non-destructive edits; the raw scan is never touched. */
+/**
+ *  Non-destructive edits; the raw scan is never touched. Applied in this order: fine
+ *  rotation, crop, tone, quarter turns.
+ */
 export type PageEdits = {
 	/**  Quarter turns clockwise (0–3). */
 	quarterTurns: number,
-	/**  Fine rotation in degrees. */
+	/**
+	 *  Fine rotation applied to the raw scan (counter-clockwise positive, ±15°). Straightening
+	 *  a page tilted 2° counter-clockwise sets −2.
+	 */
 	deskewDeg: number | null,
-	/**  Crop quadrilateral in raw-image pixels (clockwise from top-left). */
-	crop?: Point[] | null,
+	/**  Crop of the straightened image. */
+	crop?: CropRect | null,
+	/**  −1…1, 0 = unchanged. */
 	brightness: number | null,
+	/**  −1…1, 0 = unchanged. */
 	contrast: number | null,
+	/**  0.3…3, 1 = unchanged. */
 	gamma: number | null,
+	/**  Lift the paper to white and drop the scanner's grey cast. */
+	whiten?: boolean,
 };
 
 /**  Where a page came from. */
@@ -341,6 +400,8 @@ export type ScanRequest = {
 	duplex: DuplexMode,
 	blank: BlankPolicy,
 	grouping: GroupingRule,
+	/**  Straighten feeder pages and crop the background around them as they arrive. */
+	autoStraighten?: boolean,
 };
 
 /**  How a call to `start_scan` / `continue_manual_duplex` ended. */

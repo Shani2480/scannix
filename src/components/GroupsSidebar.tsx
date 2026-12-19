@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { ChevronRight, FileStack, Merge, Plus, RotateCcw, SquareDashed, Trash2, X } from "lucide-react";
 import { commands, type DocumentGroup, type PageDocument } from "@/lib/bindings";
 import { cn, pageUrl } from "@/lib/utils";
+import { editsKey } from "@/lib/edits";
 import { useApp } from "@/store";
 import { useHint } from "./Hint";
 
@@ -45,7 +46,7 @@ function useDragPages(list: React.RefObject<HTMLDivElement | null>) {
   const begin = (e: React.PointerEvent, page: PageDocument) => {
     if (e.button !== 0 || useApp.getState().progress) return;
     const start = { x: e.clientX, y: e.clientY };
-    const src = pageUrl(page.id, "thumb", page.edits.quarterTurns);
+    const src = pageUrl(page.id, "thumb", editsKey(page.edits));
     let dragging = false;
     let target: Drop | null = null;
     const move = (ev: PointerEvent) => {
@@ -120,7 +121,7 @@ function Thumb({ page, group, index, selected, onClick }: { page: PageDocument; 
           portrait ? "aspect-[210/297]" : "aspect-[297/210]",
         )}
       >
-        <img src={pageUrl(page.id, "thumb", page.edits.quarterTurns)} alt={`Page ${index + 1}`} draggable={false} className="animate-blip size-full object-contain" loading="lazy" />
+        <img src={pageUrl(page.id, "thumb", editsKey(page.edits))} alt={`Page ${index + 1}`} draggable={false} className="animate-blip size-full object-contain" loading="lazy" />
         <span className="absolute bottom-1 left-1 rounded-[4px] bg-black/55 px-1 font-mono text-[10px] leading-4 text-white tabular-nums">{index + 1}</span>
       </button>
       {!scanning && (
@@ -290,7 +291,7 @@ function SkippedBlanks({ pages }: { pages: PageDocument[] }) {
           <div className="grid grid-cols-2 gap-2">
             {pages.map((p) => (
               <div key={p.id} className="group/blank relative aspect-[210/297] overflow-hidden rounded-[7px] bg-[var(--viewport)] shadow-[0_0_0_1px_var(--hairline)]">
-                <img src={pageUrl(p.id, "thumb", p.edits.quarterTurns)} alt={`Blank ${p.side === "back" ? "back" : "front"} side`} className="size-full object-contain opacity-80" draggable={false} />
+                <img src={pageUrl(p.id, "thumb", editsKey(p.edits))} alt={`Blank ${p.side === "back" ? "back" : "front"} side`} className="size-full object-contain opacity-80" draggable={false} />
                 <button
                   type="button"
                   onClick={() => void edit(() => commands.restoreBlank(p.id))}

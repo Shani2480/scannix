@@ -281,17 +281,34 @@ model! {
         pub y: f32,
     }
 
-    /// Non-destructive edits; the raw scan is never touched.
+    /// A crop as fractions (0–1) of the straightened image, so it survives resizing.
+    #[derive(Copy)]
+    pub struct CropRect {
+        pub x: f32,
+        pub y: f32,
+        pub width: f32,
+        pub height: f32,
+    }
+
+    /// Non-destructive edits; the raw scan is never touched. Applied in this order: fine
+    /// rotation, crop, tone, quarter turns.
     pub struct PageEdits {
         /// Quarter turns clockwise (0–3).
         pub quarter_turns: u8,
-        /// Fine rotation in degrees.
+        /// Fine rotation applied to the raw scan (counter-clockwise positive, ±15°). Straightening
+        /// a page tilted 2° counter-clockwise sets −2.
         pub deskew_deg: f32,
-        /// Crop quadrilateral in raw-image pixels (clockwise from top-left).
-        pub crop: Option<Vec<Point>>,
+        /// Crop of the straightened image.
+        pub crop: Option<CropRect>,
+        /// −1…1, 0 = unchanged.
         pub brightness: f32,
+        /// −1…1, 0 = unchanged.
         pub contrast: f32,
+        /// 0.3…3, 1 = unchanged.
         pub gamma: f32,
+        /// Lift the paper to white and drop the scanner's grey cast.
+        #[serde(default)]
+        pub whiten: bool,
     }
 
     /// Where a page came from.
@@ -329,6 +346,9 @@ model! {
         pub edits: PageEdits,
         pub blank: Option<BlankScore>,
         pub kind: ItemKind,
+        /// Text read by OCR (Tesseract), if it was run.
+        #[serde(default)]
+        pub ocr_text: Option<String>,
     }
 
     /// A named stack of pages that exports as one document.
@@ -354,7 +374,7 @@ model! {
 
 impl Default for PageEdits {
     fn default() -> Self {
-        Self { quarter_turns: 0, deskew_deg: 0.0, crop: None, brightness: 0.0, contrast: 0.0, gamma: 1.0 }
+        Self { quarter_turns: 0, deskew_deg: 0.0, crop: None, brightness: 0.0, contrast: 0.0, gamma: 1.0, whiten: false }
     }
 }
 

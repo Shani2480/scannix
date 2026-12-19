@@ -5,11 +5,13 @@ import {
   commands,
   type AppSettings,
   type ColorMode,
+  type DetectedRegion,
   type DuplexMode,
   type EditResult,
   type FailReason,
   type GroupingRule,
   type HistoryState,
+  type OcrSupport,
   type InputSource,
   type PaperSize,
   type Preview,
@@ -25,12 +27,15 @@ import {
   type WorkflowPreset,
 } from "@/lib/bindings";
 import { newerThan, plural } from "@/lib/utils";
+import { fullEdits, toPageEdits, type Edits, type Rect } from "@/lib/edits";
 
 export type Theme = "system" | "light" | "dark";
 export type Glass = "auto" | "full" | "reduced" | "opaque";
 export type GroupingKind = GroupingRule["kind"];
 export type PaperKind = PaperSize["kind"];
 export type SettingsSection = "appearance" | "scanning" | "scanners" | "hints" | "updates";
+export type InspectorTab = "scan" | "page";
+export type PageTool = "straighten" | "detect" | "split" | "ocr" | "orient";
 
 /** Inspector and appearance choices, saved in settings.json (`prefs`). */
 export interface ScanPrefs {
@@ -50,6 +55,16 @@ export interface ScanPrefs {
   glass: Glass;
   /** The Quality card shows its controls rather than a one-line summary. */
   qualityOpen: boolean;
+  /** Straighten feeder pages and crop the background as they arrive. */
+  autoStraighten: boolean;
+  /** After a flatbed scan, look for separate items on the glass. */
+  findItems: boolean;
+  /** Split items into a group per kind (Photos, Receipts …) rather than in place. */
+  splitByKind: boolean;
+  /** Tesseract language for "Read text". */
+  ocrLanguage: string | null;
+  /** Millimetre rulers along the canvas. */
+  rulers: boolean;
 }
 
 export const DEFAULT_PREFS: ScanPrefs = {
@@ -68,6 +83,11 @@ export const DEFAULT_PREFS: ScanPrefs = {
   theme: "system",
   glass: "auto",
   qualityOpen: false,
+  autoStraighten: true,
+  findItems: false,
+  splitByKind: false,
+  ocrLanguage: null,
+  rulers: false,
 };
 
 const DEFAULT_SETTINGS: Required<AppSettings> = {
@@ -157,6 +177,19 @@ interface AppStore {
   failure: Failure | null;
   /** Manual duplex: number of fronts waiting for the flip, or null. */
   awaitingFlip: number | null;
+  inspectorTab: InspectorTab;
+  /** What the system's Tesseract can do; null = not installed, undefined = not asked yet. */
+  ocr: OcrSupport | null | undefined;
+  /** Items found on a page, being reviewed before the split. */
+  split: { page: string; items: DetectedRegion[] } | null;
+  /** The canvas shows the crop frame. */
+  cropping: boolean;
+  /** The canvas shows the scan as it came (held down). */
+  comparing: boolean;
+  /** A page tool is working. */
+  working: PageTool | null;
+  /** Edits being dragged on a slider, before they're saved (one Undo step per drag). */
+  draft: { page: string; edits: Edits } | null;
   setPref: <K extends keyof ScanPrefs>(key: K, value: ScanPrefs[K]) => void;
   setPrefs: (patch: Partial<ScanPrefs>) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
@@ -199,6 +232,22 @@ interface AppStore {
   /** Move the selected page one place earlier or later, across group edges. */
   movePageBy: (delta: -1 | 1) => Promise<void>;
   rotate: (quarterTurns: number) => Promise<void>;
+  setInspectorTab: (tab: InspectorTab) => void;
+  /** Change the selected page's edits; slider drags are saved once they settle. */
+  setEdits: (patch: Partial<Edits>, label: string) => void;
+  resetEdits: (what: "tone" | "geometry") => Promise<void>;
+  straighten: () => Promise<void>;
+  setCropping: (on: boolean) => void;
+  /** Save a crop drawn on the canvas (fractions of the shown, uncropped page); null removes it. */
+  commitCrop: (shown: Rect | null) => Promise<void>;
+  setComparing: (on: boolean) => void;
+  findItems: (page?: string) => Promise<void>;
+  updateItem: (id: string, corners: DetectedRegion["corners"]) => void;
+  removeItem: (id: string) => void;
+  cancelSplit: () => void;
+  applySplit: () => Promise<void>;
+  readText: () => Promise<void>;
+  turnUpright: () => Promise<void>;
   applyPreset: (p: WorkflowPreset) => void;
   savePreset: (name: string) => Promise<void>;
   renamePreset: (p: WorkflowPreset, name: string) => Promise<void>;
@@ -234,6 +283,7 @@ export function buildRequest(p: ScanPrefs, area: ScanArea | null): ScanRequest {
     duplex,
     blank: { skipBlanks: p.skipBlanks, sensitivity: p.sensitivity },
     grouping,
+    autoStraighten: p.autoStraighten,
   };
 }
 
@@ -251,6 +301,8 @@ export function prefsFromPreset(p: WorkflowPreset): Partial<ScanPrefs> {
     sensitivity: p.blank.sensitivity ?? 0.5,
     grouping: p.grouping.kind,
     ...(p.grouping.kind === "everyNPages" ? { everyN: p.grouping.n } : {}),
+    autoStraighten: p.ai.enabled && p.ai.autoStraighten,
+    findItems: p.ai.enabled && p.ai.splitMultiple,
   };
 }
 
@@ -278,6 +330,7 @@ export const failTitle = (r: FailReason) => FAIL_TITLE[r];
 /** Bumped on every add and on cancel, so a late answer to a cancelled add is ignored. */
 let addAttempt = 0;
 let saveTimer: number | undefined;
+let draftTimer: number | undefined;
 
 export const useApp = create<AppStore>((set, get) => {
   /** Channel that applies scan events to the store. */
@@ -333,6 +386,8 @@ export const useApp = create<AppStore>((set, get) => {
       toast.success(`${plural(r.kept, "page")} scanned${extra}`, {
         action: r.kept + r.skipped ? { label: "Undo", onClick: () => void get().undo() } : undefined,
       });
+      const { prefs, selectedPage } = get();
+      if (r.kept === 1 && prefs.source === "flatbed" && prefs.findItems && selectedPage) void get().findItems(selectedPage);
     } else if (r.kind === "failed") {
       set({ failure: { reason: r.reason, message: r.message } });
     } else {
@@ -379,6 +434,13 @@ export const useApp = create<AppStore>((set, get) => {
     progress: null,
     failure: null,
     awaitingFlip: null,
+    inspectorTab: "scan",
+    ocr: undefined,
+    split: null,
+    cropping: false,
+    comparing: false,
+    working: null,
+    draft: null,
 
     setPref: (key, value) => get().setPrefs({ [key]: value } as Partial<ScanPrefs>),
 
@@ -430,6 +492,7 @@ export const useApp = create<AppStore>((set, get) => {
       });
       localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
       persist();
+      void commands.ocrSupport().then((ocr) => set({ ocr }), () => set({ ocr: null }));
       // The session shows at once; the network search takes a moment.
       await get().refreshScanners();
       if (info.demo) void import("@/lib/demo").then((m) => m.runDemo(info.demo!));
@@ -576,7 +639,11 @@ export const useApp = create<AppStore>((set, get) => {
       }
     },
 
-    selectPage: (id) => set(id ? { selectedPage: id, previewOpen: false } : { selectedPage: id }),
+    selectPage: (id) =>
+      set((s) => ({
+        ...(id ? { selectedPage: id, previewOpen: false } : { selectedPage: id }),
+        ...(id !== s.selectedPage ? { cropping: false, comparing: false, split: s.split?.page === id ? s.split : null } : {}),
+      })),
 
     scan: async () => {
       const { prefs, progress } = get();
@@ -739,6 +806,128 @@ export const useApp = create<AppStore>((set, get) => {
       await get().edit(() => commands.rotatePages([page], quarterTurns));
     },
 
+    setInspectorTab: (tab) => set({ inspectorTab: tab }),
+
+    setEdits: (patch, label) => {
+      const { session, selectedPage: page, draft } = get();
+      const doc = session?.pages.find((p) => p.id === page);
+      if (!doc || !page) return;
+      const base = draft?.page === page ? draft.edits : fullEdits(doc.edits);
+      const edits = { ...base, ...patch };
+      set({ draft: { page, edits } });
+      window.clearTimeout(draftTimer);
+      draftTimer = window.setTimeout(async () => {
+        await get().edit(() => commands.setPageEdits(page, toPageEdits(edits), label));
+        // Keep a newer draft (the user kept dragging while this one saved).
+        if (get().draft?.edits === edits) set({ draft: null });
+      }, 320);
+    },
+
+    resetEdits: async (what) => {
+      const { session, selectedPage: page } = get();
+      const doc = session?.pages.find((p) => p.id === page);
+      if (!doc || !page) return;
+      const e = fullEdits(doc.edits);
+      const next: Edits =
+        what === "tone" ? { ...e, brightness: 0, contrast: 0, gamma: 1, whiten: false } : { ...e, deskewDeg: 0, crop: null };
+      window.clearTimeout(draftTimer);
+      set({ draft: null, cropping: false });
+      await get().edit(() => commands.setPageEdits(page, toPageEdits(next), what === "tone" ? "Reset tone" : "Reset straighten & crop"));
+    },
+
+    straighten: async () => {
+      const page = get().selectedPage;
+      if (!page || get().working) return;
+      set({ working: "straighten", cropping: false });
+      const before = get().session?.pages.find((p) => p.id === page)?.edits;
+      const ok = await get().edit(() => commands.autoStraighten([page]));
+      set({ working: null });
+      const after = get().session?.pages.find((p) => p.id === page)?.edits;
+      if (ok && JSON.stringify(before) === JSON.stringify(after)) toast("This page already looks straight");
+    },
+
+    setCropping: (on) => set({ cropping: on, comparing: false, split: on ? null : get().split }),
+
+    commitCrop: async (shown) => {
+      const { session, selectedPage: page } = get();
+      const doc = session?.pages.find((p) => p.id === page);
+      set({ cropping: false });
+      if (!doc || !page) return;
+      const { cropFromShown } = await import("@/lib/edits");
+      const e = fullEdits(doc.edits);
+      const full = !shown || (shown.width > 0.995 && shown.height > 0.995);
+      const crop = full ? null : cropFromShown(shown!, e.quarterTurns);
+      await get().edit(() => commands.setPageEdits(page, toPageEdits({ ...e, crop }), crop ? "Crop" : "Remove crop"));
+    },
+
+    setComparing: (on) => set({ comparing: on }),
+
+    findItems: async (pageId) => {
+      const page = pageId ?? get().selectedPage;
+      if (!page || get().working) return;
+      set({ working: "detect", cropping: false, inspectorTab: "page" });
+      try {
+        const items = await commands.detectItems(page);
+        if (items.length < 2) {
+          set({ split: null });
+          if (!pageId) toast(items.length ? "Only one item found" : "No separate items found", { description: "Splitting needs two or more items with some space between them." });
+        } else {
+          set({ split: { page, items } });
+        }
+      } catch (e) {
+        toast.error(String(e));
+      } finally {
+        set({ working: null });
+      }
+    },
+
+    updateItem: (id, corners) =>
+      set((s) => {
+        if (!s.split) return {};
+        const [p, q] = corners;
+        const angleDeg = -(Math.atan2((q.y ?? 0) - (p.y ?? 0), (q.x ?? 0) - (p.x ?? 0)) * 180) / Math.PI;
+        return { split: { ...s.split, items: s.split.items.map((r) => (r.id === id ? { ...r, corners, angleDeg } : r)) } };
+      }),
+
+    removeItem: (id) =>
+      set((s) => {
+        if (!s.split) return {};
+        const items = s.split.items.filter((r) => r.id !== id);
+        return { split: items.length ? { ...s.split, items } : null };
+      }),
+
+    cancelSplit: () => set({ split: null }),
+
+    applySplit: async () => {
+      const { split, prefs } = get();
+      if (!split || get().working) return;
+      set({ working: "split" });
+      const n = split.items.length;
+      const ok = await get().edit(() => commands.applySplit(split.page, split.items, prefs.splitByKind));
+      set({ working: null, ...(ok ? { split: null } : {}) });
+      if (ok) toast.success(`Split into ${plural(n, "page")}`, { action: { label: "Undo", onClick: () => void get().undo() } });
+    },
+
+    readText: async () => {
+      const { selectedPage: page, ocr, prefs } = get();
+      if (!page || !ocr || get().working) return;
+      const lang = prefs.ocrLanguage && ocr.languages.includes(prefs.ocrLanguage) ? prefs.ocrLanguage : (ocr.languages.find((l) => l === "eng") ?? ocr.languages[0]);
+      if (!lang) return;
+      set({ working: "ocr" });
+      await get().edit(() => commands.recogniseText([page], lang));
+      set({ working: null });
+    },
+
+    turnUpright: async () => {
+      const page = get().selectedPage;
+      if (!page || get().working) return;
+      set({ working: "orient" });
+      const before = get().session?.pages.find((p) => p.id === page)?.edits.quarterTurns;
+      const ok = await get().edit(() => commands.autoOrient([page]));
+      set({ working: null });
+      if (ok && get().session?.pages.find((p) => p.id === page)?.edits.quarterTurns === before) toast("The text already reads upright");
+    },
+
     applyPreset: (p) => {
       const patch = prefsFromPreset(p);
       const caps = get().caps;
@@ -759,7 +948,7 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     savePreset: async (name) => {
-      set({ presets: await commands.createPreset(name, buildRequest(get().prefs, null)) });
+      set({ presets: await commands.createPreset(name, buildRequest(get().prefs, null), get().prefs.findItems) });
       toast.success(`Preset "${name.trim()}" saved`);
     },
 

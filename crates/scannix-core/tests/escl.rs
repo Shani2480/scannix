@@ -49,6 +49,7 @@ async fn add_by_address_then_scan_two_sided_with_separator() {
         duplex: DuplexMode::Hardware,
         blank: BlankPolicy { skip_blanks: true, sensitivity: 0.5 },
         grouping: GroupingRule::BlankSeparator,
+        auto_straighten: false,
     };
     let events = Arc::new(std::sync::Mutex::new(Vec::new()));
     let ev = events.clone();
