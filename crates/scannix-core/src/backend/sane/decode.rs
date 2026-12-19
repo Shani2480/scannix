@@ -6,7 +6,29 @@ use image::{DynamicImage, GrayImage, RgbImage};
 
 use super::ffi::{self, Parameters};
 use super::{OpenHandle, params, status_error};
-use crate::{Error, Result};
+use crate::{Error, Result, limits};
+
+/// Reject image parameters that can't describe a real page, before allocating anything for them.
+pub fn check_params(p: &Parameters) -> Result<()> {
+    let bad = || Error::Device("the scanner described an impossible page".into());
+    if p.pixels_per_line <= 0 || p.bytes_per_line <= 0 || !matches!(p.depth, 1 | 8 | 16) {
+        return Err(bad());
+    }
+    let channels: i64 = if p.format == ffi::FRAME_RGB { 3 } else { 1 };
+    let min_bpl = (p.pixels_per_line as i64 * channels * p.depth as i64 + 7) / 8;
+    // A row may be padded, but not by more than a few times its real width.
+    if (p.bytes_per_line as i64) < min_bpl || (p.bytes_per_line as i64) > min_bpl * 4 + 64 {
+        return Err(bad());
+    }
+    let w = p.pixels_per_line as u64;
+    if w > limits::MAX_SIDE_PX as u64 {
+        return Err(bad());
+    }
+    if p.lines > 0 && !limits::page_size_ok(w, p.lines as u64) {
+        return Err(bad());
+    }
+    Ok(())
+}
 
 /// Start, read every frame, and decode. Blocks; run on a blocking thread.
 pub(crate) fn read_page(h: &OpenHandle, stop: &AtomicBool, progress: &mut dyn FnMut(f32)) -> Result<DynamicImage> {
@@ -21,8 +43,12 @@ pub(crate) fn read_page(h: &OpenHandle, stop: &AtomicBool, progress: &mut dyn Fn
             return Err(status_error(&h.lib, s));
         }
         let p = params(h).map_err(|s| status_error(&h.lib, s))?;
+        check_params(&p)?;
         let expected = if p.lines > 0 { (p.bytes_per_line as usize) * (p.lines as usize) } else { 0 };
-        let mut data = Vec::with_capacity(expected.max(1 << 16));
+        // Never more than a page can hold: the declared size (plus slack), or the hard cap when the
+        // length is unknown.
+        let cap = if expected > 0 { expected.saturating_add(expected / 8 + (1 << 16)).min(limits::MAX_PAGE_BYTES) } else { limits::MAX_PAGE_BYTES };
+        let mut data = Vec::with_capacity(expected.clamp(1 << 16, 64 << 20));
         let mut buf = vec![0u8; 64 * 1024];
         // Three-pass scanners send R, G, B as separate frames.
         let passes = if matches!(p.format, ffi::FRAME_RED | ffi::FRAME_GREEN | ffi::FRAME_BLUE) { 3.0 } else { 1.0 };
@@ -33,7 +59,13 @@ pub(crate) fn read_page(h: &OpenHandle, stop: &AtomicBool, progress: &mut dyn Fn
             let s = unsafe { (h.lib.read)(h.raw, buf.as_mut_ptr(), buf.len() as i32, &mut n) };
             match s {
                 ffi::STATUS_GOOD => {
-                    data.extend_from_slice(&buf[..n.max(0) as usize]);
+                    let n = (n.max(0) as usize).min(buf.len());
+                    if data.len() + n > cap {
+                        // SAFETY: valid handle; stops the device before we give up on it.
+                        unsafe { (h.lib.cancel)(h.raw) };
+                        return Err(Error::Device("the scanner sent more data than a page can hold".into()));
+                    }
+                    data.extend_from_slice(&buf[..n]);
                     let f = if expected > 0 {
                         data.len() as f32 / expected as f32
                     } else {
@@ -77,12 +109,20 @@ fn sample(row: &[u8], x: usize, channel: usize, channels: usize, depth: i32) -> 
 /// Turn raw frames into an 8-bit image.
 pub fn decode_frames(frames: &[(Parameters, Vec<u8>)]) -> Result<DynamicImage> {
     let (p, _) = frames.first().ok_or_else(|| Error::Device("the scanner sent no image".into()))?;
+    check_params(p)?;
     let w = p.pixels_per_line.max(0) as usize;
     let bpl = p.bytes_per_line.max(1) as usize;
-    let lines_of = |p: &Parameters, d: &Vec<u8>| if p.lines > 0 { p.lines as usize } else { d.len() / bpl };
+    // Never more rows than were actually received, whatever the driver declared.
+    let lines_of = |p: &Parameters, d: &Vec<u8>| {
+        let got = d.len() / bpl;
+        if p.lines > 0 { (p.lines as usize).min(got) } else { got }
+    };
     let h = frames.iter().map(|(p, d)| lines_of(p, d)).min().unwrap_or(0);
     if w == 0 || h == 0 {
         return Err(Error::Device("the scanner sent an empty image".into()));
+    }
+    if !limits::page_size_ok(w as u64, h as u64) {
+        return Err(Error::Device("the scanner described an impossible page".into()));
     }
     let row = |d: &'_ [u8], y: usize| -> Vec<u8> { d.get(y * bpl..(y + 1) * bpl).map(<[u8]>::to_vec).unwrap_or_default() };
     match p.format {

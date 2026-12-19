@@ -7,7 +7,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 
 use crate::model::{ColorMode, InputSource, ScanArea, ScannerCapabilities, ScannerStatus, SourceCapabilities};
-use crate::{Error, Result};
+use crate::{Error, Result, limits};
 
 pub const UNITS_PER_INCH: f32 = 300.0;
 
@@ -66,11 +66,28 @@ fn local(name: &str) -> String {
 
 /// Parse a document into its root element.
 pub fn parse(xml: &str) -> Result<Node> {
+    let too_big = || Error::Device("the scanner sent an oversized or too deeply nested answer".into());
+    if xml.len() > limits::MAX_XML_BYTES {
+        return Err(too_big());
+    }
     let mut reader = Reader::from_str(xml);
     let mut stack: Vec<Node> = vec![Node::default()];
+    let mut nodes = 0usize;
     loop {
-        match reader.read_event().map_err(|e| Error::Device(format!("bad XML from scanner: {e}")))? {
-            Event::Start(e) => stack.push(Node { name: local(e.name().as_ref()), ..Default::default() }),
+        let ev = reader.read_event().map_err(|e| Error::Device(format!("bad XML from scanner: {e}")))?;
+        if matches!(ev, Event::Start(_) | Event::Empty(_)) {
+            nodes += 1;
+            if nodes > limits::MAX_XML_NODES {
+                return Err(too_big());
+            }
+        }
+        match ev {
+            Event::Start(e) => {
+                if stack.len() > limits::MAX_XML_DEPTH {
+                    return Err(too_big());
+                }
+                stack.push(Node { name: local(e.name().as_ref()), ..Default::default() })
+            }
             Event::Empty(e) => {
                 let n = Node { name: local(e.name().as_ref()), ..Default::default() };
                 stack.last_mut().unwrap().children.push(n);

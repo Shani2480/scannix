@@ -21,7 +21,7 @@ pub fn max_ink_ratio(sensitivity: f32) -> f32 {
 }
 
 pub fn score(img: &DynamicImage, sensitivity: f32) -> BlankScore {
-    let probe_h = ((img.height() as f32 / img.width().max(1) as f32) * PROBE_WIDTH as f32).round().max(1.0) as u32;
+    let probe_h = ((img.height() as f32 / img.width().max(1) as f32) * PROBE_WIDTH as f32).round().clamp(1.0, (PROBE_WIDTH * crate::limits::MAX_ASPECT) as f32) as u32;
     let gray: GrayImage = img.resize_exact(PROBE_WIDTH, probe_h, FilterType::Triangle).to_luma8();
     let (w, h) = gray.dimensions();
     let (mx, my) = ((w as f32 * MARGIN) as u32, (h as f32 * MARGIN) as u32);

@@ -11,6 +11,7 @@ pub mod export;
 pub mod grouping;
 pub mod history;
 pub mod imaging;
+pub mod limits;
 pub mod model;
 pub mod scan;
 pub mod session;

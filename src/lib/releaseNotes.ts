@@ -7,6 +7,17 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.5.1",
+    date: "2026-12-19",
+    notes: [
+      "Safer with scanners on shared networks: Scannix only talks to the scanner itself (no redirects to other places), ignores announcements that point at this computer, and won't let another device take over a scanner you saved.",
+      "A network scanner you haven't added is no longer picked for you; choose it in the scanner list.",
+      "When a scanner's certificate can't be checked, you now decide whether to allow it.",
+      "Oversized or endless answers from a scanner stop with a clear message instead of freezing the app.",
+      "Exports create each file fresh and never write through a link placed in the folder.",
+    ],
+  },
+  {
     version: "0.5.0",
     date: "2026-12-19",
     notes: [

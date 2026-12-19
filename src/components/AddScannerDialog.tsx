@@ -52,9 +52,11 @@ export function AddScannerDialog() {
       if (await addScanner(address.trim(), selfSigned)) setAddress("");
     } catch (err) {
       const text = String(err);
-      if (/self-signed/i.test(text) && !selfSigned) {
-        setSelfSigned(true);
-        setNote("This scanner uses a self-signed certificate, so it's now allowed. Press Add scanner again to connect.");
+      if (/certificate/i.test(text) && !selfSigned) {
+        // The user decides: we can't tell a scanner's own certificate from someone in between.
+        setNote(
+          "The scanner's certificate couldn't be checked. Most scanners use a self-signed one: if this address is your scanner, turn on “Allow a self-signed certificate” and press Add scanner again.",
+        );
       } else {
         const sentence = text.charAt(0).toUpperCase() + text.slice(1);
         setError(/[.!?]$/.test(sentence) ? sentence : `${sentence}.`);

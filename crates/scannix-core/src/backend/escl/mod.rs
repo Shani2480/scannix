@@ -200,25 +200,8 @@ impl ScannerDiscovery for EsclDiscovery {
 
     async fn discover(&self) -> Result<Vec<ScannerInfo>> {
         let (mdns, usb, saved) = tokio::join!(self.browse_mdns(), self.probe_ipp_usb(), self.list_saved());
-        let mut merged: Vec<Found> = Vec::new();
         // Saved first so a fresh mDNS address replaces a stale saved one, keeping the cert choice.
-        for f in saved.into_iter().chain(usb).chain(mdns) {
-            match merged.iter_mut().find(|m| m.info.id == f.info.id) {
-                Some(m) => {
-                    let keep_tls = m.endpoint.accept_invalid_certs;
-                    // Prefer a reachable answer, and plain HTTP over HTTPS for the same device.
-                    let better = m.info.status == ScannerStatus::Offline
-                        || (m.endpoint.base.starts_with("https") && f.endpoint.base.starts_with("http:"));
-                    if better {
-                        let name = m.info.name.clone();
-                        *m = f;
-                        m.info.name = name;
-                        m.endpoint.accept_invalid_certs |= keep_tls;
-                    }
-                }
-                None => merged.push(f),
-            }
-        }
+        let merged = merge_found(saved.into_iter().chain(usb).chain(mdns));
         let mut known = self.known.lock().unwrap();
         for f in &merged {
             known.insert(f.info.id.clone(), f.clone());
@@ -244,6 +227,54 @@ impl ScannerDiscovery for EsclDiscovery {
 const SERVICE_HTTP: &str = "_uscan._tcp.local.";
 const SERVICE_HTTPS: &str = "_uscans._tcp.local.";
 
+/// Join the answers about one scanner (saved, ipp-usb, mDNS) into one entry per id.
+fn merge_found(found: impl Iterator<Item = Found>) -> Vec<Found> {
+    let mut merged: Vec<Found> = Vec::new();
+    for f in found {
+        match merged.iter_mut().find(|m| m.info.id == f.info.id) {
+            Some(m) => {
+                let keep_tls = m.endpoint.accept_invalid_certs;
+                // Anyone on the network can claim a scanner's UUID, so a later answer only
+                // replaces an entry for the same host. The one exception is a saved scanner
+                // that is offline (its address changed): it may move, but never from HTTPS to
+                // plain HTTP.
+                let same_host = host_of(&m.endpoint) == host_of(&f.endpoint);
+                let downgrade = is_https(&m.endpoint) && !is_https(&f.endpoint);
+                let better = if same_host {
+                    m.info.status == ScannerStatus::Offline || downgrade
+                } else {
+                    m.info.status == ScannerStatus::Offline && !downgrade
+                };
+                if better {
+                    let name = m.info.name.clone();
+                    *m = f;
+                    m.info.name = name;
+                    m.endpoint.accept_invalid_certs |= keep_tls;
+                }
+            }
+            None => merged.push(f),
+        }
+    }
+    merged
+}
+
+fn host_of(e: &Endpoint) -> Option<String> {
+    e.url("").ok().and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+}
+
+fn is_https(e: &Endpoint) -> bool {
+    e.base.starts_with("https:")
+}
+
+/// Whether an address can belong to a scanner on the network (not this computer, not a
+/// broadcast or placeholder address). USB scanners behind ipp-usb are found by their own probe.
+pub fn usable_address(a: &IpAddr) -> bool {
+    match a {
+        IpAddr::V4(v) => !(v.is_loopback() || v.is_unspecified() || v.is_multicast() || v.is_broadcast() || v.is_link_local()),
+        IpAddr::V6(v) => !(v.is_loopback() || v.is_unspecified() || v.is_multicast()),
+    }
+}
+
 /// What a DNS-SD answer tells us, independent of the mdns library (unit-testable).
 #[derive(Debug, Clone, Default)]
 pub struct ServiceRecord {
@@ -256,15 +287,25 @@ pub struct ServiceRecord {
 }
 
 /// Build what we show and how we connect from a DNS-SD record.
-pub fn record_to_found(r: &ServiceRecord) -> (ScannerInfo, Endpoint) {
+pub fn record_to_found(r: &ServiceRecord) -> Option<(ScannerInfo, Endpoint)> {
     let rs = r.txt.get("rs").map(|s| s.trim_matches('/').to_string()).unwrap_or_else(|| "eSCL".into());
     // Prefer a routable IPv4 address; link-local IPv6 needs a scope the URL can't carry.
-    let host = r
-        .addresses
-        .iter()
-        .find(|a| matches!(a, IpAddr::V4(v) if !v.is_link_local()))
-        .map(|a| a.to_string())
-        .unwrap_or_else(|| r.host.trim_end_matches('.').to_string());
+    // Records pointing at this computer or at nonsense addresses are ignored.
+    let host = match r.addresses.iter().find(|a| a.is_ipv4() && usable_address(a)) {
+        Some(a) => a.to_string(),
+        None if r.addresses.is_empty() => {
+            let h = r.host.trim_end_matches('.').to_ascii_lowercase();
+            if h.is_empty() || h == "localhost" || h.ends_with(".localhost") || h.parse::<IpAddr>().is_ok_and(|a| !usable_address(&a)) {
+                return None;
+            }
+            h
+        }
+        None => return None,
+    };
+    // The resource path comes from the record too: keep it to a plain path.
+    if rs.contains(['?', '#', '@', '\\']) || rs.split('/').any(|p| p == "..") {
+        return None;
+    }
     let scheme = if r.secure { "https" } else { "http" };
     let base = if rs.is_empty() {
         format!("{scheme}://{host}:{}/", r.port)
@@ -283,8 +324,9 @@ pub fn record_to_found(r: &ServiceRecord) -> (ScannerInfo, Endpoint) {
         status: ScannerStatus::Idle,
         duplicate_of: None,
     };
-    // HTTPS scanners nearly always use self-signed certificates; the connection still encrypts.
-    (info, Endpoint::new(base, r.secure))
+    // HTTPS scanners nearly always use self-signed certificates. Accepting one is no weaker than
+    // the plain-HTTP eSCL that the same scanners also offer, and the connection still encrypts.
+    Some((info, Endpoint::new(base, r.secure)))
 }
 
 async fn mdns_browse(wait: Duration) -> Result<Vec<Found>> {
@@ -314,8 +356,9 @@ async fn mdns_browse(wait: Duration) -> Result<Vec<Found>> {
                 secure: s.ty_domain.starts_with("_uscans"),
                 txt,
             };
-            let (info, endpoint) = record_to_found(&rec);
-            out.push(Found { info, endpoint });
+            if let Some((info, endpoint)) = record_to_found(&rec) {
+                out.push(Found { info, endpoint });
+            }
         }
     }
     let _ = daemon.shutdown();
@@ -402,7 +445,7 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
         };
-        let (info, ep) = record_to_found(&rec);
+        let (info, ep) = record_to_found(&rec).unwrap();
         assert_eq!(info.id, "escl:4509a320-00a0-008f-00b6-002507510eca");
         assert_eq!(info.name, "Example Imaging MF-4200");
         assert_eq!(info.manufacturer, "Example");
@@ -413,11 +456,75 @@ mod tests {
     #[test]
     fn secure_record_without_txt_falls_back_sensibly() {
         let rec = ServiceRecord { instance: "Scanner".into(), host: "scan.local.".into(), port: 443, secure: true, ..Default::default() };
-        let (info, ep) = record_to_found(&rec);
+        let (info, ep) = record_to_found(&rec).unwrap();
         assert_eq!(ep.base, "https://scan.local:443/eSCL/");
         assert!(ep.accept_invalid_certs);
         assert_eq!(info.id, "escl:scan.local:443");
         assert_eq!(info.name, "Scanner");
+    }
+
+    fn found(id: &str, base: &str, status: ScannerStatus) -> Found {
+        let ep = Endpoint::new(base, base.starts_with("https"));
+        let info = ScannerInfo {
+            id: id.into(),
+            name: "Saved name".into(),
+            manufacturer: String::new(),
+            model: String::new(),
+            transport: Transport::Escl,
+            address: None,
+            status,
+            duplicate_of: None,
+        };
+        Found { info, endpoint: ep }
+    }
+
+    #[test]
+    fn a_claimed_uuid_cannot_take_over_or_downgrade_a_scanner() {
+        let saved = found("escl:u", "https://192.0.2.10:443/eSCL/", ScannerStatus::Idle);
+        let spoof = found("escl:u", "http://192.0.2.66:80/eSCL/", ScannerStatus::Idle);
+        let m = merge_found([saved.clone(), spoof.clone()].into_iter());
+        assert_eq!(m[0].endpoint.base, "https://192.0.2.10:443/eSCL/");
+        // Offline saved scanner: may move, but not to plain HTTP.
+        let offline = found("escl:u", "https://192.0.2.10:443/eSCL/", ScannerStatus::Offline);
+        let m = merge_found([offline.clone(), spoof].into_iter());
+        assert_eq!(m[0].endpoint.base, "https://192.0.2.10:443/eSCL/");
+        let moved = found("escl:u", "https://192.0.2.11:443/eSCL/", ScannerStatus::Idle);
+        let m = merge_found([offline, moved].into_iter());
+        assert_eq!(m[0].endpoint.base, "https://192.0.2.11:443/eSCL/");
+        assert_eq!(m[0].info.name, "Saved name");
+        // Same device offering both: plain HTTP on the same host is still preferred.
+        let http_same = found("escl:u", "http://192.0.2.10:80/eSCL/", ScannerStatus::Idle);
+        let m = merge_found([saved, http_same].into_iter());
+        assert_eq!(m[0].endpoint.base, "http://192.0.2.10:80/eSCL/");
+    }
+
+    #[test]
+    fn records_for_this_computer_or_odd_paths_are_ignored() {
+        let rec = |addr: &str, host: &str, rs: &str| ServiceRecord {
+            instance: "X".into(),
+            host: host.into(),
+            port: 631,
+            addresses: if addr.is_empty() { vec![] } else { vec![addr.parse().unwrap()] },
+            secure: false,
+            txt: [("rs".to_string(), rs.to_string())].into_iter().collect(),
+        };
+        assert!(record_to_found(&rec("127.0.0.1", "x.local.", "eSCL")).is_none());
+        assert!(record_to_found(&rec("0.0.0.0", "x.local.", "eSCL")).is_none());
+        assert!(record_to_found(&rec("", "localhost.", "eSCL")).is_none());
+        assert!(record_to_found(&rec("", "127.0.0.1", "eSCL")).is_none());
+        assert!(record_to_found(&rec("192.0.2.4", "x.local.", "../admin")).is_none());
+        assert!(record_to_found(&rec("192.0.2.4", "x.local.", "eSCL?x=1")).is_none());
+        assert!(record_to_found(&rec("192.0.2.4", "x.local.", "eSCL")).is_some());
+    }
+
+    #[test]
+    fn job_urls_must_stay_on_the_scanner() {
+        let ep = Endpoint::new("http://192.0.2.10:80/eSCL", false);
+        assert!(ep.same_origin(&ep.url("/eSCL/ScanJobs/1").unwrap()));
+        assert!(ep.same_origin(&ep.url("http://192.0.2.10/eSCL/ScanJobs/1").unwrap()));
+        assert!(!ep.same_origin(&ep.url("http://192.0.2.99/eSCL/ScanJobs/1").unwrap()));
+        assert!(!ep.same_origin(&ep.url("https://192.0.2.10/eSCL/ScanJobs/1").unwrap()));
+        assert!(!ep.same_origin(&ep.url("//127.0.0.1:8080/x").unwrap()));
     }
 
     #[test]

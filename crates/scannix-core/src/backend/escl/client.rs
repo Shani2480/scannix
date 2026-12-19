@@ -12,7 +12,7 @@ use tokio_util::sync::CancellationToken;
 use super::xml::{self, EsclCaps, SettingsRequest};
 use crate::backend::{ProgressFn, RawPage, ScanJob, ScannerDevice};
 use crate::model::{InputSource, ScanArea, ScanSettings, ScannerCapabilities, ScannerInfo, ScannerStatus, Side};
-use crate::{Error, Result};
+use crate::{Error, Result, limits};
 
 /// Where a scanner's eSCL service lives, e.g. `http://192.0.2.10/eSCL/`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,11 +38,18 @@ impl Endpoint {
             .map_err(|e| Error::Invalid(format!("bad scanner address: {e}")))
     }
 
+    /// Whether a URL the scanner gave us stays on the scanner itself (same scheme, host and port).
+    pub fn same_origin(&self, u: &Url) -> bool {
+        Url::parse(&self.base).is_ok_and(|b| b.scheme() == u.scheme() && b.host_str() == u.host_str() && b.port_or_known_default() == u.port_or_known_default())
+    }
+
     pub fn client(&self, timeout: Duration) -> Result<reqwest::Client> {
         reqwest::Client::builder()
             .connect_timeout(timeout.min(Duration::from_secs(5)))
             .timeout(timeout)
             .no_proxy() // scanners live on the local network
+            // Never follow a scanner's redirect: it could send us to another host or scheme.
+            .redirect(reqwest::redirect::Policy::none())
             .danger_accept_invalid_certs(self.accept_invalid_certs)
             .user_agent(concat!("Scannix/", env!("CARGO_PKG_VERSION")))
             .build()
@@ -56,7 +63,7 @@ pub fn net_error(e: reqwest::Error) -> Error {
     if e.is_timeout() {
         Error::Unreachable("the scanner didn't answer in time".into())
     } else if s.contains("certificate") || s.contains("Certificate") || s.contains("UnknownIssuer") {
-        Error::Device("the scanner uses a self-signed certificate; allow it to connect".into())
+        Error::Device("the scanner's certificate couldn't be checked (often it is self-signed)".into())
     } else if e.is_connect() {
         Error::Unreachable("couldn't reach the scanner".into())
     } else {
@@ -64,12 +71,34 @@ pub fn net_error(e: reqwest::Error) -> Error {
     }
 }
 
+/// Read a response body, stopping with an error past `max` bytes (a scanner decides the length).
+async fn read_capped(r: reqwest::Response, max: usize) -> Result<Vec<u8>> {
+    if r.content_length().is_some_and(|n| n > max as u64) {
+        return Err(Error::Device("the scanner sent far more data than expected".into()));
+    }
+    let mut body = Vec::new();
+    let mut stream = r.bytes_stream();
+    while let Some(c) = stream.next().await {
+        let c = c.map_err(net_error)?;
+        if body.len() + c.len() > max {
+            return Err(Error::Device("the scanner sent far more data than expected".into()));
+        }
+        body.extend_from_slice(&c);
+    }
+    Ok(body)
+}
+
+async fn read_xml(r: reqwest::Response) -> Result<String> {
+    let b = read_capped(r, limits::MAX_XML_BYTES).await?;
+    Ok(String::from_utf8_lossy(&b).into_owned())
+}
+
 pub async fn fetch_capabilities(client: &reqwest::Client, ep: &Endpoint) -> Result<EsclCaps> {
     let r = client.get(ep.url("ScannerCapabilities")?).send().await.map_err(net_error)?;
     if !r.status().is_success() {
         return Err(Error::Device(format!("scanner answered {}", r.status())));
     }
-    xml::parse_capabilities(&r.text().await.map_err(net_error)?)
+    xml::parse_capabilities(&read_xml(r).await?)
 }
 
 pub async fn fetch_status(client: &reqwest::Client, ep: &Endpoint) -> Result<ScannerStatus> {
@@ -77,7 +106,7 @@ pub async fn fetch_status(client: &reqwest::Client, ep: &Endpoint) -> Result<Sca
     if !r.status().is_success() {
         return Ok(ScannerStatus::Unknown);
     }
-    Ok(xml::parse_status(&r.text().await.map_err(net_error)?)?.to_model())
+    Ok(xml::parse_status(&read_xml(r).await?)?.to_model())
 }
 
 /// An opened eSCL scanner.
@@ -153,6 +182,10 @@ impl ScannerDevice for EsclDevice {
             .and_then(|v| v.to_str().ok())
             .ok_or_else(|| Error::Device("the scanner didn't say where the job is".into()))?;
         let job_url = self.endpoint.url(location)?;
+        // The job lives on the scanner: refuse a Location that points anywhere else.
+        if !self.endpoint.same_origin(&job_url) {
+            return Err(Error::Device("the scanner gave a job address on another host".into()));
+        }
         Ok(Box::new(EsclJob {
             client: self.endpoint.client(Duration::from_secs(600))?,
             job_url,
@@ -180,10 +213,13 @@ impl EsclJob {
     async fn why_stopped(&self, code: StatusCode) -> Error {
         let base = self.job_url.as_str().trim_end_matches('/');
         let status = match Url::parse(base).and_then(|u| u.join("../ScannerStatus")) {
-            Ok(url) => match self.client.get(url).send().await {
-                Ok(r) if r.status().is_success() => {
-                    r.text().await.ok().and_then(|t| xml::parse_status(&t).ok()).map(|s| s.to_model())
-                }
+            Ok(url) => match self.client.get(url).timeout(Duration::from_secs(5)).send().await {
+                Ok(r) if r.status().is_success() => tokio::time::timeout(Duration::from_secs(5), read_xml(r))
+                    .await
+                    .ok()
+                    .and_then(|t| t.ok())
+                    .and_then(|t| xml::parse_status(&t).ok())
+                    .map(|s| s.to_model()),
                 _ => None,
             },
             Err(_) => None,
@@ -241,7 +277,12 @@ impl ScanJob for EsclJob {
         };
 
         let total = response.content_length().filter(|n| *n > 0);
-        let mut body = Vec::with_capacity(total.unwrap_or(1 << 20) as usize);
+        if total.is_some_and(|t| t > limits::MAX_PAGE_BYTES as u64) {
+            self.cancel().await?;
+            return Err(Error::Device("the scanner announced a page larger than any real one".into()));
+        }
+        // Reserve what the scanner announced, but never more than a modest start.
+        let mut body = Vec::with_capacity(total.unwrap_or(1 << 20).min(64 << 20) as usize);
         let mut stream = response.bytes_stream();
         loop {
             let chunk = tokio::select! {
@@ -253,7 +294,12 @@ impl ScanJob for EsclJob {
             };
             match chunk {
                 Some(c) => {
-                    body.extend_from_slice(&c.map_err(net_error)?);
+                    let c = c.map_err(net_error)?;
+                    if body.len() + c.len() > limits::MAX_PAGE_BYTES {
+                        self.cancel().await?;
+                        return Err(Error::Device("the scanner sent more data than a page can hold".into()));
+                    }
+                    body.extend_from_slice(&c);
                     // Without a length the scanner streams while scanning: show steady creep.
                     let f = match total {
                         Some(t) => body.len() as f32 / t as f32,
@@ -264,10 +310,9 @@ impl ScanJob for EsclJob {
                 None => break,
             }
         }
-        let image = tokio::task::spawn_blocking(move || image::load_from_memory(&body))
+        let image = tokio::task::spawn_blocking(move || limits::decode_page(&body))
             .await
-            .map_err(|e| Error::Device(e.to_string()))?
-            .map_err(|e| Error::Device(format!("couldn't read the image the scanner sent: {e}")))?;
+            .map_err(|e| Error::Device(e.to_string()))??;
         progress(1.0);
         let side = if self.source == InputSource::AdfDuplex && self.index % 2 == 1 { Side::Back } else { Side::Front };
         self.index += 1;

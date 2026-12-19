@@ -115,7 +115,8 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ Multi-page TIFF (Deflate, with dpi), PNG, JPEG, WebP (lossless); edits applied at full resolution
 - ✅ Filename templates with preview, never overwrites (adds " (2)"), Quick export (Ctrl Shift E); v0.5.0
 - ✅ Packaging: AppImage, .deb, .rpm built and signed locally; Arch PKGBUILD, Flatpak manifest, AppStream metainfo, release workflow
-- ⬜ `security-audit` + privacy check, then create the GitHub repo and publish the first release (when you say so)
+- ✅ `security-audit` (unit review of 9 units, second check, cross-unit pass, dependency check against OSV, dependency parsers, variant search): 23 findings (2 high, 10 medium, 11 low, none critical), all fixed in v0.5.1; THREAT-MODEL.md written
+- ⬜ Create the GitHub repo and publish the first release (when you say so); add the two signing-key secrets first
 - ⬜ Mobile and tablet layouts; Windows / macOS backends (WIA, ImageCapture)
 
 ## Known limits
@@ -125,6 +126,9 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - Edits show at view size (2400 px) in the app; export applies them to the full scan.
 - The PDF text layer uses the standard Helvetica font: letters outside Latin-1 become "?" in copied text.
 - WebP is written lossless (the image library has no lossy WebP encoder).
+- HTTPS scanners found on the network are trusted with a self-signed certificate (no worse than their plain HTTP); pinning the first certificate seen per scanner would be stronger.
+- The AppImage bundler downloads its tools (linuxdeploy) at build time without a checksum; the signing key is kept out of that job.
+- `chrono` and three indirect zbus crates are marked unmaintained (no known vulnerability).
 - The Flatpak can't see SANE drivers on the host; its .deb source hash must be set per release.
 - Sliders save 0.3 s after you stop; tone changes appear once the page re-renders (tilt previews live).
 - Item finding needs some space between items and a lid that differs from them.

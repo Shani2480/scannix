@@ -18,6 +18,23 @@ pub enum Constraint {
     Strings(Vec<String>),
 }
 
+/// More options or list entries than any real driver has: anything larger is treated as broken.
+const MAX_OPTIONS: i32 = 4096;
+const MAX_WORDS: usize = 4096;
+/// Longest text option we accept (SANE strings are short names such as "Flatbed").
+const MAX_STRING: i32 = 4096;
+const WORD: i32 = std::mem::size_of::<i32>() as i32;
+
+/// Whether a descriptor fits the buffers used for it: numbers are exactly one SANE word, text is
+/// a bounded string. Arrays and other kinds are skipped.
+fn descriptor_ok(kind: i32, size: i32) -> bool {
+    match kind {
+        ffi::TYPE_BOOL | ffi::TYPE_INT | ffi::TYPE_FIXED => size == WORD,
+        ffi::TYPE_STRING => size > 0 && size <= MAX_STRING,
+        _ => false,
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Desc {
     pub index: i32,
@@ -29,6 +46,10 @@ pub struct Desc {
 }
 
 impl Desc {
+    fn is_number(&self) -> bool {
+        matches!(self.kind, ffi::TYPE_BOOL | ffi::TYPE_INT | ffi::TYPE_FIXED) && self.size == WORD
+    }
+
     pub fn settable(&self) -> bool {
         self.cap & ffi::CAP_SOFT_SELECT != 0 && self.cap & ffi::CAP_INACTIVE == 0
     }
@@ -72,6 +93,9 @@ impl<'a> OptionSet<'a> {
     }
 
     fn count(&self) -> i32 {
+        if self.raw_desc(0).is_none_or(|d| !descriptor_ok(d.kind, d.size) || d.kind == ffi::TYPE_STRING) {
+            return 0;
+        }
         let mut n: i32 = 0;
         // SAFETY: option 0 is always the option count (an INT).
         let s = unsafe { (self.h.lib.control_option)(self.h.raw, 0, ffi::ACTION_GET, &mut n as *mut i32 as *mut c_void, std::ptr::null_mut()) };
@@ -79,9 +103,14 @@ impl<'a> OptionSet<'a> {
     }
 
     pub fn find(&self, name: &str) -> Option<Desc> {
-        (1..self.count()).find_map(|i| {
+        (1..self.count().min(MAX_OPTIONS)).find_map(|i| {
             let d = self.raw_desc(i)?;
             if ffi::cstr(d.name) != name {
+                return None;
+            }
+            // Descriptors come from the driver (for the `net` backend: from another computer). Only
+            // accept shapes our fixed-size buffers handle: one word for numbers, a bounded string.
+            if !descriptor_ok(d.kind, d.size) {
                 return None;
             }
             // SAFETY: the constraint pointer's type is given by constraint_type.
@@ -93,14 +122,16 @@ impl<'a> OptionSet<'a> {
                     }
                     ffi::CONSTRAINT_WORD_LIST if !d.constraint.is_null() => {
                         let p = d.constraint as *const i32;
-                        let n = *p as usize;
-                        Constraint::Words((1..=n).map(|k| *p.add(k)).collect())
+                        match usize::try_from(*p) {
+                            Ok(n) if n <= MAX_WORDS => Constraint::Words((1..=n).map(|k| *p.add(k)).collect()),
+                            _ => Constraint::None,
+                        }
                     }
                     ffi::CONSTRAINT_STRING_LIST if !d.constraint.is_null() => {
                         let p = d.constraint as *const *const std::ffi::c_char;
                         let mut v = Vec::new();
                         let mut k = 0;
-                        while !(*p.add(k)).is_null() {
+                        while k < MAX_WORDS && !(*p.add(k)).is_null() {
                             v.push(ffi::cstr(*p.add(k)));
                             k += 1;
                         }
@@ -114,6 +145,9 @@ impl<'a> OptionSet<'a> {
     }
 
     pub fn get_num(&self, d: &Desc) -> Result<f64> {
+        if !d.is_number() {
+            return Err(Error::Unsupported("option is not a single number".into()));
+        }
         let mut w: i32 = 0;
         // SAFETY: single-word numeric option; w is large enough.
         let s = unsafe { (self.h.lib.control_option)(self.h.raw, d.index, ffi::ACTION_GET, &mut w as *mut i32 as *mut c_void, std::ptr::null_mut()) };
@@ -124,6 +158,9 @@ impl<'a> OptionSet<'a> {
     }
 
     pub fn get_string(&self, d: &Desc) -> Result<String> {
+        if d.kind != ffi::TYPE_STRING {
+            return Err(Error::Unsupported("option is not text".into()));
+        }
         let mut buf = vec![0u8; d.size.max(1) as usize + 1];
         // SAFETY: buffer of the option's declared size.
         let s = unsafe { (self.h.lib.control_option)(self.h.raw, d.index, ffi::ACTION_GET, buf.as_mut_ptr() as *mut c_void, std::ptr::null_mut()) };
@@ -138,6 +175,9 @@ impl<'a> OptionSet<'a> {
         if !d.settable() {
             return Ok(());
         }
+        if !d.is_number() {
+            return Err(Error::Unsupported("option is not a single number".into()));
+        }
         let mut w = d.encode_num(v);
         // SAFETY: single-word numeric option.
         let s = unsafe { (self.h.lib.control_option)(self.h.raw, d.index, ffi::ACTION_SET, &mut w as *mut i32 as *mut c_void, std::ptr::null_mut()) };
@@ -150,6 +190,9 @@ impl<'a> OptionSet<'a> {
     pub fn set_string(&self, d: &Desc, v: &str) -> Result<()> {
         if !d.settable() {
             return Ok(());
+        }
+        if d.kind != ffi::TYPE_STRING {
+            return Err(Error::Unsupported("option is not text".into()));
         }
         let mut buf = vec![0u8; (d.size.max(1) as usize).max(v.len() + 1)];
         buf[..v.len()].copy_from_slice(v.as_bytes());
@@ -292,7 +335,8 @@ pub fn read_caps(set: &OptionSet) -> Result<SaneCaps> {
         if sources.iter().any(|s| s.source == kind) {
             continue;
         }
-        let d = set.find("source").unwrap_or_else(|| src_opt.clone());
+        // Always the descriptor as the driver describes it now (options can reload after a set).
+        let Some(d) = set.find("source") else { break };
         if set.set_string(&d, name).is_err() {
             continue;
         }

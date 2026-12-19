@@ -557,8 +557,12 @@ export const useApp = create<AppStore>((set, get) => {
         set({ scanners, saved });
         const { scannerId } = get().prefs;
         const current = scanners.find((s) => s.id === scannerId);
-        // Keep the chosen scanner; otherwise prefer a real one over the virtual ones.
-        const pick = current ?? scanners[0];
+        // Keep the chosen scanner. A scanner that is away keeps its place until the user picks
+        // another. Only before any choice is one picked, and never a network scanner the user
+        // hasn't added: anything on the network can announce itself as a scanner.
+        const trusted = (s: (typeof scanners)[number]) =>
+          s.transport !== "escl" || saved.some((v) => v.id === s.id) || (s.address ?? "").startsWith("USB");
+        const pick = current ?? (scannerId ? undefined : scanners.find(trusted));
         if (pick && (pick.id !== scannerId || !get().caps)) await get().selectScanner(pick.id);
       } finally {
         set({ discovering: false });

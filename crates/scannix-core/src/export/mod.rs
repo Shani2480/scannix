@@ -6,7 +6,7 @@ pub mod template;
 
 use std::collections::HashSet;
 use std::fs;
-use std::io::BufWriter;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use chrono::Local;
@@ -125,18 +125,48 @@ pub fn plan(session: &Session, groups: &[GroupId], o: &ExportOptions) -> Vec<Pla
     files
 }
 
-/// `name.ext`, or `name (2).ext` … when that exists already or was used in this export.
-fn unique_path(folder: &Path, stem: &str, ext: &str, taken: &mut HashSet<PathBuf>) -> PathBuf {
-    let mut n = 1;
-    loop {
+/// A new file that this export created. It is removed again if the export stops before the
+/// file is finished, so a cancelled export leaves no empty or half-written files behind.
+struct NewFile {
+    path: PathBuf,
+    file: Option<fs::File>,
+    finished: bool,
+}
+
+impl NewFile {
+    fn take(&mut self) -> fs::File {
+        self.file.take().expect("each export file is written once")
+    }
+}
+
+impl Drop for NewFile {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.file = None;
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+/// Create `name.ext`, or `name (2).ext` … when that exists already. The file is created
+/// atomically (`create_new`): an existing file, or a link someone placed there, is never opened.
+fn unique_path(folder: &Path, stem: &str, ext: &str, taken: &mut HashSet<PathBuf>) -> Result<NewFile> {
+    for n in 1..10_000 {
         let file = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") };
         let path = folder.join(file);
-        if !path.exists() && !taken.contains(&path) {
-            taken.insert(path.clone());
-            return path;
+        if taken.contains(&path) {
+            continue;
         }
-        n += 1;
+        match fs::OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(f) => {
+                taken.insert(path.clone());
+                return Ok(NewFile { path, file: Some(f), finished: false });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
     }
+    Err(Error::Invalid(format!("too many files named {stem} in this folder")))
 }
 
 fn is_gray(p: &PageDocument) -> bool {
@@ -183,7 +213,8 @@ pub fn run(store: &SessionStore, session: &Session, req: &ExportRequest, cancel:
     let summary = |written: Vec<String>, done: u32, cancelled: bool| ExportSummary { files: written, pages: done, folder: req.folder.clone(), cancelled };
 
     for file in &files {
-        let path = unique_path(&folder, &file.stem, extension(o.format), &mut taken);
+        let mut out = unique_path(&folder, &file.stem, extension(o.format), &mut taken)?;
+        let path = out.path.clone();
         let mut pdf_pages = Vec::new();
         let mut tiff_pages: Vec<(DynamicImage, u32, bool)> = Vec::new();
         for p in &file.pages {
@@ -207,14 +238,18 @@ pub fn run(store: &SessionStore, session: &Session, req: &ExportRequest, cancel:
                     });
                 }
                 ExportFormat::Tiff => tiff_pages.push((img, p.dpi, is_gray(p))),
-                ExportFormat::Png => img.to_rgb8().save_with_format(&path, image::ImageFormat::Png)?,
+                ExportFormat::Png => {
+                    let mut w = BufWriter::new(out.take());
+                    img.to_rgb8().write_to(&mut w, image::ImageFormat::Png)?;
+                    w.flush()?;
+                }
                 ExportFormat::Jpeg => {
-                    let w = BufWriter::new(fs::File::create(&path)?);
+                    let w = BufWriter::new(out.take());
                     let enc = JpegEncoder::new_with_quality(w, o.quality.clamp(1, 100));
                     if is_gray(p) { img.to_luma8().write_with_encoder(enc)? } else { img.to_rgb8().write_with_encoder(enc)? }
                 }
                 ExportFormat::Webp => {
-                    let w = BufWriter::new(fs::File::create(&path)?);
+                    let w = BufWriter::new(out.take());
                     img.to_rgba8().write_with_encoder(WebPEncoder::new_lossless(w))?;
                 }
             }
@@ -225,11 +260,12 @@ pub fn run(store: &SessionStore, session: &Session, req: &ExportRequest, cancel:
             ExportFormat::Pdf => {
                 let title = if file.sections.len() == 1 { file.sections[0].0.clone() } else { "Scans".into() };
                 let outline = if o.pdf.bookmarks_per_group && file.sections.len() > 1 { file.sections.clone() } else { Vec::new() };
-                fs::write(&path, pdf::write(&pdf_pages, &outline, &title, &producer))?;
+                out.take().write_all(&pdf::write(&pdf_pages, &outline, &title, &producer))?;
             }
-            ExportFormat::Tiff => write_tiff(&path, &tiff_pages)?,
+            ExportFormat::Tiff => write_tiff(out.take(), &tiff_pages)?,
             _ => {}
         }
+        out.finished = true;
         let shown = path.to_string_lossy().into_owned();
         emit(ExportEvent::FileWritten { path: shown.clone() });
         written.push(shown);
@@ -238,11 +274,11 @@ pub fn run(store: &SessionStore, session: &Session, req: &ExportRequest, cancel:
 }
 
 /// A multi-page TIFF, Deflate-compressed, with each page's resolution.
-fn write_tiff(path: &Path, pages: &[(DynamicImage, u32, bool)]) -> Result<()> {
+fn write_tiff(file: fs::File, pages: &[(DynamicImage, u32, bool)]) -> Result<()> {
     use tiff::encoder::{Compression, DeflateLevel, Rational, TiffEncoder, colortype};
     use tiff::tags::ResolutionUnit;
     let terr = |e: tiff::TiffError| Error::Invalid(format!("couldn't write the TIFF file: {e}"));
-    let mut enc = TiffEncoder::new(BufWriter::new(fs::File::create(path)?)).map_err(terr)?.with_compression(Compression::Deflate(DeflateLevel::Balanced));
+    let mut enc = TiffEncoder::new(BufWriter::new(file)).map_err(terr)?.with_compression(Compression::Deflate(DeflateLevel::Balanced));
     for (img, dpi, gray) in pages {
         let res = Rational { n: *dpi, d: 1 };
         if *gray {
@@ -372,6 +408,22 @@ mod tests {
         let sum = run(&store, &s, &req, &CancellationToken::new(), &|_| {}).unwrap();
         assert_eq!(names(&sum), vec!["Letters (2).pdf"]);
         assert_eq!(fs::read(out.join("Letters.pdf")).unwrap(), b"mine");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_in_the_folder_is_not_followed() {
+        let (tmp, store, s) = fixture();
+        let out = tmp.path().join("out");
+        fs::create_dir_all(&out).unwrap();
+        let victim = tmp.path().join("victim.txt");
+        fs::write(&victim, b"keep me").unwrap();
+        std::os::unix::fs::symlink(&victim, out.join("Letters.pdf")).unwrap();
+        let options = ExportOptions { filename_template: "{group}".into(), ..Default::default() };
+        let req = ExportRequest { groups: vec![s.groups[1].id], options, folder: out.to_string_lossy().into(), ocr_language: None };
+        let sum = run(&store, &s, &req, &CancellationToken::new(), &|_| {}).unwrap();
+        assert_eq!(names(&sum), vec!["Letters (2).pdf"]);
+        assert_eq!(fs::read(&victim).unwrap(), b"keep me");
     }
 
     #[test]

@@ -245,6 +245,13 @@ async fn scan_pass(
             }
         };
         n += 1;
+        // A real feeder batch never comes close; a scanner that keeps sending pages is stopped.
+        if n as usize > crate::limits::MAX_PAGES_PER_JOB {
+            let _ = job.cancel().await;
+            let e = Error::Device(format!("the scanner kept sending pages; stopped after {}", crate::limits::MAX_PAGES_PER_JOB));
+            emit(ScanEvent::Failed { message: e.to_string() });
+            return Err(e);
+        }
         let page = store_page(ctx, session_id, request, settings, raw, quarter_turns).await?;
         match place(&page) {
             Some(placement) => {
