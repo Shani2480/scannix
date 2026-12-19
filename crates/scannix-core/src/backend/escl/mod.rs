@@ -378,8 +378,8 @@ async fn probe_address(input: &str, accept_invalid_certs: bool) -> Result<(Endpo
         ));
     }
     Err(match last {
-        Error::Device(m) if m.contains("couldn't reach") || m.contains("in time") => {
-            Error::Device("no scanner answered at that address. Check it's switched on and on this network".into())
+        Error::Unreachable(_) => {
+            Error::Unreachable("no scanner answered at that address. Check it's switched on and on this network".into())
         }
         e => e,
     })

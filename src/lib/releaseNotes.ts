@@ -7,6 +7,19 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.3.0",
+    date: "2026-12-19",
+    notes: [
+      "Undo and redo for everything you do to your pages, even deleting pages, whole documents or a scan (Ctrl Z, Ctrl Shift Z).",
+      "Drag pages to reorder them or move them to another document. Alt + arrow keys move the selected page too.",
+      "Turn pages with R and Shift R. The original scan is never changed.",
+      "Merge a document into the one above it with one click.",
+      "Presets: save your scan settings under a name and switch from the top bar.",
+      "When a scan stops because of a paper jam, an open cover or a scanner that can't be reached, Scannix says what to do and offers Try again.",
+      "A Settings screen (Ctrl ,), a short first-run setup, tips for features you may not know yet, and updates from inside the app.",
+    ],
+  },
+  {
     version: "0.2.0",
     date: "2026-12-19",
     notes: [

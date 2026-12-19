@@ -1,10 +1,11 @@
-use std::sync::Mutex;
-
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use scannix_core::backend::BackendRegistry;
 use scannix_core::backend::escl::EsclDiscovery;
+use scannix_core::config::JsonFile;
+use scannix_core::history::History;
 use scannix_core::scan::{PendingDuplex, ScanContext};
+use scannix_core::settings::{AppSettings, PresetList};
 use tokio_util::sync::CancellationToken;
 
 pub struct AppState {
@@ -16,11 +17,33 @@ pub struct AppState {
     pub job: Mutex<Option<CancellationToken>>,
     /// Manual duplex fronts waiting for the flip.
     pub pending: tokio::sync::Mutex<Option<PendingDuplex>>,
+    /// Fronts the user discarded, kept until the next scan so Undo can bring them back.
+    pub discarded: tokio::sync::Mutex<Option<PendingDuplex>>,
+    /// Undo / redo of session edits (in memory; a restart starts fresh).
+    pub history: Mutex<History>,
+    pub settings: JsonFile<AppSettings>,
+    pub presets: JsonFile<PresetList>,
 }
 
 impl AppState {
-    pub fn new(registry: BackendRegistry, escl: Arc<EsclDiscovery>, ctx: ScanContext) -> Self {
-        Self { registry, escl, ctx, job: Mutex::new(None), pending: tokio::sync::Mutex::new(None) }
+    pub fn new(
+        registry: BackendRegistry,
+        escl: Arc<EsclDiscovery>,
+        ctx: ScanContext,
+        settings: JsonFile<AppSettings>,
+        presets: JsonFile<PresetList>,
+    ) -> Self {
+        Self {
+            registry,
+            escl,
+            ctx,
+            job: Mutex::new(None),
+            pending: tokio::sync::Mutex::new(None),
+            discarded: tokio::sync::Mutex::new(None),
+            history: Mutex::new(History::default()),
+            settings,
+            presets,
+        }
     }
 
     /// Claim the scanner for a new job; fails if one is running.
@@ -36,5 +59,9 @@ impl AppState {
 
     pub fn end_job(&self) {
         *self.job.lock().unwrap() = None;
+    }
+
+    pub fn busy(&self) -> bool {
+        self.job.lock().unwrap().is_some()
     }
 }

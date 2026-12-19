@@ -3,9 +3,13 @@ import { Channel } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import {
   commands,
+  type AppSettings,
   type ColorMode,
   type DuplexMode,
+  type EditResult,
+  type FailReason,
   type GroupingRule,
+  type HistoryState,
   type InputSource,
   type PaperSize,
   type Preview,
@@ -18,15 +22,17 @@ import {
   type ScannerInfo,
   type ScannerStatus,
   type Session,
+  type WorkflowPreset,
 } from "@/lib/bindings";
-import { plural } from "@/lib/utils";
+import { newerThan, plural } from "@/lib/utils";
 
 export type Theme = "system" | "light" | "dark";
 export type Glass = "auto" | "full" | "reduced" | "opaque";
 export type GroupingKind = GroupingRule["kind"];
 export type PaperKind = PaperSize["kind"];
+export type SettingsSection = "appearance" | "scanning" | "scanners" | "hints" | "updates";
 
-/** Inspector choices, remembered between runs. */
+/** Inspector and appearance choices, saved in settings.json (`prefs`). */
 export interface ScanPrefs {
   scannerId: string | null;
   source: InputSource;
@@ -42,9 +48,11 @@ export interface ScanPrefs {
   everyN: number;
   theme: Theme;
   glass: Glass;
+  /** The Quality card shows its controls rather than a one-line summary. */
+  qualityOpen: boolean;
 }
 
-const DEFAULT_PREFS: ScanPrefs = {
+export const DEFAULT_PREFS: ScanPrefs = {
   scannerId: null,
   source: "flatbed",
   dpi: 300,
@@ -59,15 +67,31 @@ const DEFAULT_PREFS: ScanPrefs = {
   everyN: 2,
   theme: "system",
   glass: "auto",
+  qualityOpen: false,
 };
 
+const DEFAULT_SETTINGS: Required<AppSettings> = {
+  setupDone: false,
+  hintsEnabled: true,
+  dismissedHints: [],
+  checkUpdates: true,
+  aiModels: false,
+  lastSeenVersion: null,
+  prefs: null,
+};
+
+/**
+ * A copy of the prefs in localStorage, read before the backend answers so the theme doesn't
+ * flash on start. settings.json is the real store (localStorage was the only one before 0.3.0).
+ */
 const PREFS_KEY = "scannix.prefs.v1";
 
-function loadPrefs(): ScanPrefs {
+function cachedPrefs(): { prefs: ScanPrefs; found: boolean } {
   try {
-    return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") };
+    const raw = localStorage.getItem(PREFS_KEY);
+    return { prefs: { ...DEFAULT_PREFS, ...JSON.parse(raw ?? "{}") }, found: raw !== null };
   } catch {
-    return DEFAULT_PREFS;
+    return { prefs: DEFAULT_PREFS, found: false };
   }
 }
 
@@ -78,12 +102,34 @@ export interface ScanProgress {
   passes: number;
   page: number;
   fraction: number;
+  /** Pages finished in this job so far. */
+  done: number;
+  startedAt: number;
+}
+
+export interface Failure {
+  reason: FailReason;
+  message: string;
+}
+
+export interface UpdateState {
+  status: "idle" | "checking" | "none" | "available" | "downloading" | "error";
+  version?: string;
+  notes?: string;
+  date?: string;
+  /** 0–1 while downloading, when the size is known. */
+  progress?: number;
+  error?: string;
 }
 
 interface AppStore {
   version: string;
   softwareRendering: boolean;
+  demo: boolean;
   session: Session | null;
+  history: HistoryState;
+  settings: Required<AppSettings>;
+  presets: WorkflowPreset[];
   scanners: ScannerInfo[];
   /** A scanner search is running. */
   discovering: boolean;
@@ -98,14 +144,28 @@ interface AppStore {
   /** Area chosen on the preview, in mm; used for flatbed scans. */
   area: ScanArea | null;
   addScannerOpen: boolean;
+  setupOpen: boolean;
+  settingsSection: SettingsSection | null;
+  /** Show "What's new" for versions newer than this one. */
+  whatsNewSince: string | null;
+  update: UpdateState;
   caps: ScannerCapabilities | null;
   prefs: ScanPrefs;
   selectedPage: string | null;
   progress: ScanProgress | null;
+  /** The last scan stopped with a problem the user can fix; shown as a recovery card. */
+  failure: Failure | null;
   /** Manual duplex: number of fronts waiting for the flip, or null. */
   awaitingFlip: number | null;
   setPref: <K extends keyof ScanPrefs>(key: K, value: ScanPrefs[K]) => void;
+  setPrefs: (patch: Partial<ScanPrefs>) => void;
+  updateSettings: (patch: Partial<AppSettings>) => void;
   init: () => Promise<void>;
+  finishSetup: () => void;
+  openSettings: (section?: SettingsSection) => void;
+  closeSettings: () => void;
+  closeWhatsNew: () => void;
+  dismissHint: (id: string) => void;
   selectScanner: (id: string) => Promise<void>;
   refreshScanners: () => Promise<void>;
   /** Resolves false when the dialog was cancelled meanwhile. */
@@ -120,14 +180,31 @@ interface AppStore {
   showPreview: () => void;
   selectPage: (id: string | null) => void;
   scan: () => Promise<void>;
+  dismissFailure: () => void;
   continueDuplex: () => Promise<void>;
   discardDuplex: () => Promise<void>;
   cancel: () => void;
-  edit: (fn: () => Promise<Session>) => Promise<void>;
+  /** Run an edit command and apply its result; errors become a toast. */
+  edit: (fn: () => Promise<EditResult>) => Promise<boolean>;
+  undo: () => Promise<void>;
+  redo: () => Promise<void>;
   /** Kept pages in reading order (all groups). */
   orderedPages: () => string[];
   stepPage: (delta: number) => void;
   deletePage: (id: string) => Promise<void>;
+  deleteGroup: (id: string) => Promise<void>;
+  mergeGroup: (id: string) => Promise<void>;
+  /** Move a page to `index` in `group` (index counted before the page is taken out). */
+  movePage: (page: string, group: string, index: number | null) => Promise<void>;
+  /** Move the selected page one place earlier or later, across group edges. */
+  movePageBy: (delta: -1 | 1) => Promise<void>;
+  rotate: (quarterTurns: number) => Promise<void>;
+  applyPreset: (p: WorkflowPreset) => void;
+  savePreset: (name: string) => Promise<void>;
+  renamePreset: (p: WorkflowPreset, name: string) => Promise<void>;
+  deletePreset: (p: WorkflowPreset) => Promise<void>;
+  checkForUpdates: (manual: boolean) => Promise<void>;
+  installUpdate: () => Promise<void>;
 }
 
 /** Real scanners first, then other drivers for the same scanner, then the virtual ones. */
@@ -135,7 +212,7 @@ export function scannerRank(s: ScannerInfo) {
   return s.transport === "mock" ? 2 : s.duplicateOf ? 1 : 0;
 }
 
-function buildRequest(p: ScanPrefs, area: ScanArea | null): ScanRequest {
+export function buildRequest(p: ScanPrefs, area: ScanArea | null): ScanRequest {
   const duplex: DuplexMode =
     p.source === "adfDuplex"
       ? { kind: "hardware" }
@@ -145,7 +222,7 @@ function buildRequest(p: ScanPrefs, area: ScanArea | null): ScanRequest {
   const grouping: GroupingRule =
     p.grouping === "everyNPages" ? { kind: "everyNPages", n: Math.max(1, p.everyN) } : ({ kind: p.grouping } as GroupingRule);
   return {
-    scannerId: p.scannerId!,
+    scannerId: p.scannerId ?? "",
     settings: {
       source: p.source,
       dpi: p.dpi,
@@ -160,8 +237,47 @@ function buildRequest(p: ScanPrefs, area: ScanArea | null): ScanRequest {
   };
 }
 
+/** The inspector choices a preset stands for. */
+export function prefsFromPreset(p: WorkflowPreset): Partial<ScanPrefs> {
+  const manual = p.duplex.kind === "manual" ? p.duplex : null;
+  return {
+    source: p.scan.source,
+    dpi: p.scan.dpi,
+    colorMode: p.scan.colorMode,
+    paper: p.scan.paper.kind,
+    manualDuplex: !!manual,
+    ...(manual ? { reverseEven: manual.reverseEven, rotateEven180: manual.rotateEven180 } : {}),
+    skipBlanks: p.blank.skipBlanks,
+    sensitivity: p.blank.sensitivity ?? 0.5,
+    grouping: p.grouping.kind,
+    ...(p.grouping.kind === "everyNPages" ? { everyN: p.grouping.n } : {}),
+  };
+}
+
+/** The inspector currently matches this preset (so the header can name it). */
+export function presetMatches(p: WorkflowPreset, prefs: ScanPrefs): boolean {
+  const want = prefsFromPreset(p);
+  return (Object.keys(want) as (keyof ScanPrefs)[]).every((k) => {
+    if (k === "sensitivity") return !want.skipBlanks || Math.abs((want.sensitivity ?? 0) - prefs.sensitivity) < 0.001;
+    if ((k === "reverseEven" || k === "rotateEven180") && !want.manualDuplex) return true;
+    if (k === "manualDuplex" && want.source !== "adf") return true;
+    return want[k] === prefs[k];
+  });
+}
+
+const FAIL_TITLE: Record<FailReason, string> = {
+  paperJam: "Paper jam",
+  coverOpen: "The cover is open",
+  feederEmpty: "The feeder is empty",
+  busy: "The scanner is busy",
+  unreachable: "Can't reach the scanner",
+  other: "The scan stopped",
+};
+export const failTitle = (r: FailReason) => FAIL_TITLE[r];
+
 /** Bumped on every add and on cancel, so a late answer to a cancelled add is ignored. */
 let addAttempt = 0;
+let saveTimer: number | undefined;
 
 export const useApp = create<AppStore>((set, get) => {
   /** Channel that applies scan events to the store. */
@@ -170,7 +286,7 @@ export const useApp = create<AppStore>((set, get) => {
     ch.onmessage = (e) => {
       switch (e.event) {
         case "passStarted":
-          set({ progress: { pass: e.pass, passes: e.passes, page: 1, fraction: 0 } });
+          set((s) => ({ progress: s.progress && { ...s.progress, pass: e.pass, passes: e.passes, page: 1, fraction: 0 } }));
           break;
         case "pageProgress":
           set((s) => ({ progress: s.progress && { ...s.progress, page: e.page, fraction: e.fraction ?? 0 } }));
@@ -178,8 +294,13 @@ export const useApp = create<AppStore>((set, get) => {
         case "sessionChanged": {
           const prev = get().session;
           const newest = e.session.pages.at(-1);
-          const isNewKept = newest && !e.session.skippedBlanks.includes(newest.id) && !prev?.pages.some((p) => p.id === newest.id);
-          set({ session: e.session, ...(isNewKept ? { selectedPage: newest.id } : {}) });
+          const isNew = !!newest && !prev?.pages.some((p) => p.id === newest.id);
+          const isNewKept = isNew && !e.session.skippedBlanks.includes(newest!.id);
+          set((s) => ({
+            session: e.session,
+            ...(isNewKept ? { selectedPage: newest!.id, previewOpen: false } : {}),
+            progress: s.progress && isNew ? { ...s.progress, done: s.progress.done + 1 } : s.progress,
+          }));
           break;
         }
         default:
@@ -189,28 +310,57 @@ export const useApp = create<AppStore>((set, get) => {
     return ch;
   };
 
+  const startProgress = (extra: Partial<ScanProgress> = {}): ScanProgress => ({
+    pass: 1,
+    passes: 1,
+    page: 1,
+    fraction: 0,
+    done: 0,
+    startedAt: Date.now(),
+    ...extra,
+  });
+
+  const refreshHistory = async () => set({ history: await commands.historyState() });
+
   const report = (r: ScanResult) => {
     set({ progress: null });
+    void refreshHistory();
     if (r.kind === "awaitingFlip") {
       set({ awaitingFlip: r.fronts });
     } else if (r.kind === "completed") {
       set({ awaitingFlip: null });
       const extra = r.skipped ? ` · ${plural(r.skipped, "blank page")} set aside` : "";
-      toast.success(`${plural(r.kept, "page")} scanned${extra}`);
+      toast.success(`${plural(r.kept, "page")} scanned${extra}`, {
+        action: r.kept + r.skipped ? { label: "Undo", onClick: () => void get().undo() } : undefined,
+      });
+    } else if (r.kind === "failed") {
+      set({ failure: { reason: r.reason, message: r.message } });
     } else {
       toast("Scan cancelled", { description: "Pages scanned before you stopped are kept." });
     }
   };
 
-  const fail = (e: unknown) => {
-    set({ progress: null });
-    toast.error("The scan stopped", { description: String(e) });
+  const persist = () => {
+    window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(() => {
+      void commands.saveSettings(get().settings).catch((e) => toast.error("Couldn't save settings", { description: String(e) }));
+    }, 250);
+  };
+
+  const applyResult = (r: EditResult) => {
+    const { selectedPage } = get();
+    const stillThere = !!selectedPage && r.session.pages.some((p) => p.id === selectedPage);
+    set({ session: r.session, history: r.history, ...(stillThere ? {} : { selectedPage: r.session.groups.flatMap((g) => g.pages)[0] ?? null }) });
   };
 
   return {
     version: "",
     softwareRendering: false,
+    demo: false,
     session: null,
+    history: { undo: null, redo: null },
+    settings: DEFAULT_SETTINGS,
+    presets: [],
     scanners: [],
     discovering: false,
     saved: [],
@@ -219,25 +369,89 @@ export const useApp = create<AppStore>((set, get) => {
     previewOpen: false,
     area: null,
     addScannerOpen: false,
+    setupOpen: false,
+    settingsSection: null,
+    whatsNewSince: null,
+    update: { status: "idle" },
     caps: null,
-    prefs: loadPrefs(),
+    prefs: cachedPrefs().prefs,
     selectedPage: null,
     progress: null,
+    failure: null,
     awaitingFlip: null,
 
-    setPref: (key, value) => {
-      const prefs = { ...get().prefs, [key]: value };
+    setPref: (key, value) => get().setPrefs({ [key]: value } as Partial<ScanPrefs>),
+
+    setPrefs: (patch) => {
+      const prefs = { ...get().prefs, ...patch };
       localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
-      set({ prefs });
+      set({ prefs, settings: { ...get().settings, prefs } });
+      persist();
+    },
+
+    updateSettings: (patch) => {
+      set({ settings: { ...get().settings, ...patch } });
+      persist();
     },
 
     init: async () => {
-      const [info, session] = await Promise.all([commands.appInfo(), commands.getSession()]);
+      const [info, session, stored, presets, history] = await Promise.all([
+        commands.appInfo(),
+        commands.getSession(),
+        commands.getSettings(),
+        commands.listPresets(),
+        commands.historyState(),
+      ]);
+      const settings = { ...DEFAULT_SETTINGS, ...stored } as Required<AppSettings>;
+      const cache = cachedPrefs();
+      // Before 0.3.0 the prefs lived only in localStorage: move them over, and treat the user
+      // as upgrading (no first-run setup; "What's new" once).
+      const upgrading = !settings.prefs && cache.found && !info.demo;
+      const prefs: ScanPrefs = settings.prefs ? { ...DEFAULT_PREFS, ...(settings.prefs as Partial<ScanPrefs>) } : cache.prefs;
+      if (upgrading) settings.setupDone = true;
+      let whatsNewSince: string | null = null;
+      if (upgrading) whatsNewSince = "0.2.0";
+      else if (settings.lastSeenVersion && newerThan(info.version, settings.lastSeenVersion)) whatsNewSince = settings.lastSeenVersion;
+      if (!settings.lastSeenVersion || !settings.setupDone) settings.lastSeenVersion = info.version;
       const firstKept = session.groups.flatMap((g) => g.pages).at(-1) ?? null;
-      set({ version: info.version, softwareRendering: info.softwareRendering, saneNote: info.saneNote, session, selectedPage: firstKept });
+      set({
+        version: info.version,
+        softwareRendering: info.softwareRendering,
+        saneNote: info.saneNote,
+        demo: !!info.demo,
+        session,
+        history,
+        presets,
+        settings: { ...settings, prefs },
+        prefs,
+        selectedPage: firstKept,
+        setupOpen: !settings.setupDone && !info.demo,
+        whatsNewSince: settings.setupDone ? whatsNewSince : null,
+      });
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+      persist();
       // The session shows at once; the network search takes a moment.
       await get().refreshScanners();
       if (info.demo) void import("@/lib/demo").then((m) => m.runDemo(info.demo!));
+      else if (settings.checkUpdates && !import.meta.env.DEV) window.setTimeout(() => void get().checkForUpdates(false), 4000);
+    },
+
+    finishSetup: () => {
+      set({ setupOpen: false });
+      get().updateSettings({ setupDone: true, lastSeenVersion: get().version });
+    },
+
+    openSettings: (section = "appearance") => set({ settingsSection: section }),
+    closeSettings: () => set({ settingsSection: null }),
+
+    closeWhatsNew: () => {
+      set({ whatsNewSince: null });
+      get().updateSettings({ lastSeenVersion: get().version });
+    },
+
+    dismissHint: (id) => {
+      const d = get().settings.dismissedHints;
+      if (!d.includes(id)) get().updateSettings({ dismissedHints: [...d, id] });
     },
 
     refreshScanners: async () => {
@@ -310,12 +524,15 @@ export const useApp = create<AppStore>((set, get) => {
         status = "offline";
       }
       if (status !== s.status) set({ scanners: get().scanners.map((x) => (x.id === s.id ? { ...x, status } : x)) });
+      // The problem was fixed at the scanner: the recovery card can go.
+      const f = get().failure;
+      if (f && status === "idle" && (f.reason === "paperJam" || f.reason === "coverOpen" || f.reason === "unreachable")) set({ failure: null });
     },
 
     previewScan: async () => {
       const { prefs, progress, caps } = get();
       if (progress || !prefs.scannerId || !caps?.sources.some((s) => s.source === "flatbed")) return;
-      set({ progress: { preview: true, pass: 1, passes: 1, page: 1, fraction: 0 } });
+      set({ progress: startProgress({ preview: true }), failure: null });
       try {
         const info = await commands.previewScan(prefs.scannerId, buildRequest(prefs, null).settings, channel());
         set({ progress: null });
@@ -340,7 +557,7 @@ export const useApp = create<AppStore>((set, get) => {
     selectScanner: async (id) => {
       if (id !== get().prefs.scannerId) {
         if (get().area) toast("Scan area cleared", { description: "The area belonged to the previous scanner's preview." });
-        set({ preview: null, previewOpen: false, area: null });
+        set({ preview: null, previewOpen: false, area: null, failure: null });
       }
       get().setPref("scannerId", id);
       try {
@@ -364,36 +581,88 @@ export const useApp = create<AppStore>((set, get) => {
     scan: async () => {
       const { prefs, progress } = get();
       if (progress || !prefs.scannerId) return;
-      set({ progress: { pass: 1, passes: 1, page: 1, fraction: 0 }, awaitingFlip: null });
+      set({ progress: startProgress(), awaitingFlip: null, failure: null });
       try {
         report(await commands.startScan(buildRequest(prefs, get().area), channel()));
       } catch (e) {
-        fail(e);
+        set({ progress: null, failure: { reason: "other", message: String(e) } });
       }
     },
 
+    dismissFailure: () => set({ failure: null }),
+
     continueDuplex: async () => {
       const { prefs, awaitingFlip: fronts } = get();
-      set({ awaitingFlip: null, progress: { pass: 2, passes: 2, page: 1, fraction: 0 } });
+      set({ awaitingFlip: null, progress: startProgress({ pass: 2, passes: 2 }) });
       try {
         const r = await commands.continueManualDuplex(prefs.reverseEven, prefs.rotateEven180, channel());
+        if (r.kind === "failed") {
+          // The flip step comes back; say why in a toast rather than behind the dialog.
+          set({ progress: null, awaitingFlip: fronts });
+          toast.error(failTitle(r.reason), { description: `${r.message}. The fronts are kept: fix it and scan the backs again.` });
+          return;
+        }
         report(r);
         // The fronts are kept on a stopped second pass: offer the flip step again.
         if (r.kind === "cancelled") set({ awaitingFlip: fronts });
       } catch (e) {
-        fail(e);
-        set({ awaitingFlip: fronts });
+        set({ progress: null, awaitingFlip: fronts });
+        toast.error("The scan stopped", { description: String(e) });
       }
     },
 
     discardDuplex: async () => {
+      const fronts = get().awaitingFlip;
       set({ awaitingFlip: null });
       await commands.discardManualDuplex();
-      toast("Two-sided scan discarded");
+      toast(`${plural(fronts ?? 0, "front")} discarded`, {
+        action: {
+          label: "Undo",
+          onClick: () =>
+            void commands.restoreManualDuplex().then((n) => {
+              if (n === null) toast.error("Those fronts can't come back: a new scan has started since.");
+              else set({ awaitingFlip: n });
+            }),
+        },
+      });
     },
 
     cancel: () => {
       void commands.cancelScan();
+    },
+
+    edit: async (fn) => {
+      try {
+        applyResult(await fn());
+        return true;
+      } catch (e) {
+        toast.error(String(e));
+        return false;
+      }
+    },
+
+    undo: async () => {
+      if (get().progress) return;
+      try {
+        const r = await commands.undo();
+        if (!r) return;
+        applyResult(r.result);
+        toast(`Undone: ${r.label}`, { id: "history", action: { label: "Redo", onClick: () => void get().redo() } });
+      } catch (e) {
+        toast.error(String(e));
+      }
+    },
+
+    redo: async () => {
+      if (get().progress) return;
+      try {
+        const r = await commands.redo();
+        if (!r) return;
+        applyResult(r.result);
+        toast(`Redone: ${r.label}`, { id: "history" });
+      } catch (e) {
+        toast.error(String(e));
+      }
     },
 
     orderedPages: () => get().session?.groups.flatMap((g) => g.pages) ?? [],
@@ -402,22 +671,138 @@ export const useApp = create<AppStore>((set, get) => {
       const ids = get().orderedPages();
       if (!ids.length) return;
       const i = ids.indexOf(get().selectedPage ?? "");
-      set({ selectedPage: ids[Math.min(ids.length - 1, Math.max(0, i < 0 ? 0 : i + delta))] });
+      set({ selectedPage: ids[Math.min(ids.length - 1, Math.max(0, i < 0 ? 0 : i + delta))], previewOpen: false });
     },
 
     deletePage: async (id) => {
       const ids = get().orderedPages();
       const i = ids.indexOf(id);
       const next = ids[i + 1] ?? ids[i - 1] ?? null;
-      await get().edit(() => commands.deletePage(id));
-      if (get().selectedPage === id) set({ selectedPage: next });
+      const wasSelected = get().selectedPage === id;
+      const ok = await get().edit(() => commands.deletePage(id));
+      if (!ok) return;
+      if (wasSelected) set({ selectedPage: next });
+      toast("Page deleted", { id: "history", action: { label: "Undo", onClick: () => void get().undo() } });
     },
 
-    edit: async (fn) => {
+    deleteGroup: async (id) => {
+      const g = get().session?.groups.find((x) => x.id === id);
+      const ok = await get().edit(() => commands.deleteGroup(id));
+      if (ok && g) {
+        toast(`${g.name} deleted`, {
+          id: "history",
+          description: g.pages.length ? `${plural(g.pages.length, "page")} went with it.` : undefined,
+          action: { label: "Undo", onClick: () => void get().undo() },
+        });
+      }
+    },
+
+    mergeGroup: async (id) => {
+      const s = get().session;
+      const i = s?.groups.findIndex((g) => g.id === id) ?? -1;
+      if (!s || i < 1) return;
+      const ok = await get().edit(() => commands.mergeGroup(id));
+      if (ok) toast(`Merged into ${s.groups[i - 1].name}`, { id: "history", action: { label: "Undo", onClick: () => void get().undo() } });
+    },
+
+    movePage: async (page, group, index) => {
+      const s = get().session;
+      if (!s) return;
+      const from = s.groups.find((g) => g.pages.includes(page));
+      let at = index;
+      if (from && from.id === group && at !== null) {
+        const cur = from.pages.indexOf(page);
+        if (cur < at) at -= 1; // the page leaves its old place first
+        if (cur === at) return;
+      }
+      await get().edit(() => commands.movePage(page, group, at));
+    },
+
+    movePageBy: async (delta) => {
+      const { session: s, selectedPage: page, progress } = get();
+      if (!s || !page || progress) return;
+      const gi = s.groups.findIndex((g) => g.pages.includes(page));
+      if (gi < 0) return;
+      const g = s.groups[gi];
+      const to = g.pages.indexOf(page) + delta;
+      if (to >= 0 && to < g.pages.length) {
+        await get().edit(() => commands.movePage(page, g.id, to));
+      } else {
+        const other = s.groups[gi + delta];
+        if (other) await get().edit(() => commands.movePage(page, other.id, delta < 0 ? null : 0));
+      }
+    },
+
+    rotate: async (quarterTurns) => {
+      const page = get().selectedPage;
+      if (!page || get().progress) return;
+      await get().edit(() => commands.rotatePages([page], quarterTurns));
+    },
+
+    applyPreset: (p) => {
+      const patch = prefsFromPreset(p);
+      const caps = get().caps;
+      if (caps && !caps.sources.some((s) => s.source === patch.source)) {
+        const twoPass = patch.source === "adfDuplex" && caps.sources.some((s) => s.source === "adf");
+        toast(`${p.name} applied`, {
+          description: twoPass
+            ? "This scanner can't turn pages itself, so it scans both sides in two passes."
+            : "This scanner has no feeder, so it uses the glass.",
+        });
+        patch.source = twoPass ? "adf" : caps.sources[0].source;
+        if (twoPass) patch.manualDuplex = true;
+      }
+      const res = caps?.sources.find((s) => s.source === patch.source)?.resolutions;
+      const want = patch.dpi;
+      if (res?.length && want && !res.includes(want)) patch.dpi = res.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
+      get().setPrefs(patch);
+    },
+
+    savePreset: async (name) => {
+      set({ presets: await commands.createPreset(name, buildRequest(get().prefs, null)) });
+      toast.success(`Preset "${name.trim()}" saved`);
+    },
+
+    renamePreset: async (p, name) => {
+      set({ presets: await commands.savePreset({ ...p, name }) });
+    },
+
+    deletePreset: async (p) => {
+      set({ presets: await commands.deletePreset(p.id) });
+      toast(`Preset "${p.name}" deleted`, {
+        action: { label: "Undo", onClick: () => void commands.savePreset(p).then((presets) => set({ presets })) },
+      });
+    },
+
+    checkForUpdates: async (manual) => {
+      const { checkUpdate } = await import("@/lib/updates");
+      set({ update: { status: "checking" } });
       try {
-        set({ session: await fn() });
+        const found = await checkUpdate();
+        if (!found) {
+          set({ update: { status: "none" } });
+          return;
+        }
+        set({ update: { status: "available", version: found.version, notes: found.notes, date: found.date } });
+        if (!manual) {
+          toast(`Scannix ${found.version} is available`, {
+            duration: 12000,
+            action: { label: "See what's new", onClick: () => get().openSettings("updates") },
+          });
+        }
       } catch (e) {
-        toast.error(String(e));
+        set({ update: { status: manual ? "error" : "idle", error: String(e) } });
+      }
+    },
+
+    installUpdate: async () => {
+      const { installUpdate } = await import("@/lib/updates");
+      const u = get().update;
+      set({ update: { ...u, status: "downloading", progress: undefined } });
+      try {
+        await installUpdate((progress) => set({ update: { ...get().update, progress } }));
+      } catch (e) {
+        set({ update: { ...u, status: "error", error: String(e) } });
       }
     },
   };

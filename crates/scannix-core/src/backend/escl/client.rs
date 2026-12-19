@@ -54,11 +54,11 @@ impl Endpoint {
 pub fn net_error(e: reqwest::Error) -> Error {
     let s = format!("{e:?}");
     if e.is_timeout() {
-        Error::Device("the scanner didn't answer in time".into())
+        Error::Unreachable("the scanner didn't answer in time".into())
     } else if s.contains("certificate") || s.contains("Certificate") || s.contains("UnknownIssuer") {
         Error::Device("the scanner uses a self-signed certificate; allow it to connect".into())
     } else if e.is_connect() {
-        Error::Device("couldn't reach the scanner".into())
+        Error::Unreachable("couldn't reach the scanner".into())
     } else {
         Error::Device(e.to_string())
     }
@@ -175,6 +175,27 @@ struct EsclJob {
     deleted: bool,
 }
 
+impl EsclJob {
+    /// The scanner ended the job early: ask it why, so a paper jam reads as one.
+    async fn why_stopped(&self, code: StatusCode) -> Error {
+        let base = self.job_url.as_str().trim_end_matches('/');
+        let status = match Url::parse(base).and_then(|u| u.join("../ScannerStatus")) {
+            Ok(url) => match self.client.get(url).send().await {
+                Ok(r) if r.status().is_success() => {
+                    r.text().await.ok().and_then(|t| xml::parse_status(&t).ok()).map(|s| s.to_model())
+                }
+                _ => None,
+            },
+            Err(_) => None,
+        };
+        match status {
+            Some(ScannerStatus::PaperJam) => Error::PaperJam,
+            Some(ScannerStatus::CoverOpen) => Error::CoverOpen,
+            _ => Error::Device(format!("the scanner stopped the job ({code})")),
+        }
+    }
+}
+
 /// How long to keep asking while the scanner says it's busy (503) between pages.
 const BUSY_RETRIES: u32 = 60;
 
@@ -215,7 +236,7 @@ impl ScanJob for EsclJob {
                         _ = tokio::time::sleep(Duration::from_secs(1)) => {}
                     }
                 }
-                s => return Err(Error::Device(format!("the scanner stopped the job ({s})"))),
+                s => return Err(self.why_stopped(s).await),
             }
         };
 

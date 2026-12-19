@@ -30,16 +30,36 @@ export const commands = {
 	 * wizard replace the ones the scan started with.
 	 */
 	continueManualDuplex: (reverseEven: boolean, rotateEven180: boolean, onEvent: Channel<ScanEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ScanResult>("continue_manual_duplex", { reverseEven, rotateEven180, onEvent }, options),
-	/** Drop the fronts of an unfinished manual duplex scan. */
+	/**
+	 * Drop the fronts of an unfinished manual duplex scan. They are kept aside until the next scan,
+	 * so [`restore_manual_duplex`] can undo this; their files go at the next start.
+	 */
 	discardManualDuplex: (options?: InvokeOptions) => __TAURI_INVOKE<null>("discard_manual_duplex", undefined, options),
+	/** Undo a discard: the fronts wait for the flip again. Returns how many there are. */
+	restoreManualDuplex: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("restore_manual_duplex", undefined, options),
 	cancelScan: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_scan", undefined, options),
-	createGroup: (name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Session>("create_group", { name }, options),
-	renameGroup: (group: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<Session>("rename_group", { group, name }, options),
-	setActiveGroup: (group: string, options?: InvokeOptions) => __TAURI_INVOKE<Session>("set_active_group", { group }, options),
-	deleteGroup: (group: string, options?: InvokeOptions) => __TAURI_INVOKE<Session>("delete_group", { group }, options),
-	movePage: (page: string, group: string, index: number | null, options?: InvokeOptions) => __TAURI_INVOKE<Session>("move_page", { page, group, index }, options),
-	restoreBlank: (page: string, options?: InvokeOptions) => __TAURI_INVOKE<Session>("restore_blank", { page }, options),
-	deletePage: (page: string, options?: InvokeOptions) => __TAURI_INVOKE<Session>("delete_page", { page }, options),
+	createGroup: (name: string | null, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("create_group", { name }, options),
+	renameGroup: (group: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("rename_group", { group, name }, options),
+	setActiveGroup: (group: string, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("set_active_group", { group }, options),
+	deleteGroup: (group: string, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("delete_group", { group }, options),
+	movePage: (page: string, group: string, index: number | null, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("move_page", { page, group, index }, options),
+	restoreBlank: (page: string, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("restore_blank", { page }, options),
+	deletePage: (page: string, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("delete_page", { page }, options),
+	mergeGroup: (group: string, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("merge_group", { group }, options),
+	/** Turn pages by quarter turns (positive = clockwise). */
+	rotatePages: (pages: string[], quarterTurns: number, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("rotate_pages", { pages, quarterTurns }, options),
+	undo: (options?: InvokeOptions) => __TAURI_INVOKE<StepResult | null>("undo", undefined, options),
+	redo: (options?: InvokeOptions) => __TAURI_INVOKE<StepResult | null>("redo", undefined, options),
+	historyState: (options?: InvokeOptions) => __TAURI_INVOKE<HistoryState>("history_state", undefined, options),
+	getSettings: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings>("get_settings", undefined, options),
+	saveSettings: (settings: AppSettings, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_settings", { settings }, options),
+	listPresets: (options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("list_presets", undefined, options),
+	/** Add a preset, or replace the one with the same id. Returns the new list. */
+	savePreset: (preset: WorkflowPreset, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("save_preset", { preset }, options),
+	/** Save the current scan choices as a new preset (AI and export options start at their defaults). */
+	createPreset: (name: string, request: ScanRequest, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("create_preset", { name, request }, options),
+	deletePreset: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("delete_preset", { id }, options),
+	updateSupport: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateSupport>("update_support", undefined, options),
 };
 
 /** Built-in Tauri events */
@@ -79,6 +99,15 @@ export const tauriEvents = {
 };
 
 /* Types */
+/**  Local AI / computer-vision switches. All off means the app does no analysis. */
+export type AiOptions = {
+	enabled: boolean,
+	autoStraighten: boolean,
+	splitMultiple: boolean,
+	autoEnhance: boolean,
+	splitGrouping: SplitGrouping,
+};
+
 export type AppInfo = {
 	version: string,
 	/**  The web view is likely rendering without GPU help; the UI defaults to reduced glass. */
@@ -87,6 +116,30 @@ export type AppInfo = {
 	demo?: string | null,
 	/**  Why USB scanners through SANE aren't available, if they aren't (Linux only). */
 	saneNote?: string | null,
+};
+
+/**
+ *  Everything the user can change in Settings or the first-run setup. The UI owns the scan
+ *  choices (`prefs`, kept as JSON so the inspector can grow without a schema change here).
+ */
+export type AppSettings = {
+	/**  The first-run setup was finished or skipped; it never shows again. */
+	setupDone?: boolean,
+	/**  "New: …" feature hints are shown. */
+	hintsEnabled?: boolean,
+	/**  Hints the user has dismissed, by id. */
+	dismissedHints?: string[],
+	/**  Look for a newer version at start. */
+	checkUpdates?: boolean,
+	/**
+	 *  Optional on-device AI models may be downloaded (asked in the setup; nothing is
+	 *  downloaded without this).
+	 */
+	aiModels?: boolean,
+	/**  The version whose "What's new" the user has seen (shown once after an update). */
+	lastSeenVersion?: string | null,
+	/**  Inspector and appearance choices, owned by the UI. */
+	prefs?: unknown,
 };
 
 /**  Blank page detection settings. */
@@ -133,6 +186,12 @@ reverseEven: boolean;
 /**  Pass 2 pages are upside down (stack flipped over its short edge). */
 rotateEven180: boolean };
 
+/**  The session after an edit, with what Undo / Redo would do next. */
+export type EditResult = {
+	session: Session,
+	history: HistoryState,
+};
+
 export type ExportFormat = "pdf" | "png" | "jpeg" | "webp" | "tiff";
 
 export type ExportMode = 
@@ -153,6 +212,9 @@ export type ExportOptions = {
 	filenameTemplate: string,
 };
 
+/**  Why a scan stopped early, so the UI can show the matching fix. */
+export type FailReason = "paperJam" | "coverOpen" | "feederEmpty" | "busy" | "unreachable" | "other";
+
 /**  How incoming pages are distributed over document groups. */
 export type GroupingRule = 
 /**  Append to the selected group. */
@@ -161,6 +223,12 @@ export type GroupingRule =
 { kind: "everyNPages"; n: number } | 
 /**  A blank sheet between documents starts a new group and is dropped into the bin. */
 { kind: "blankSeparator" };
+
+/**  Labels of the steps Undo and Redo would take, for buttons and menus. */
+export type HistoryState = {
+	undo?: string | null,
+	redo?: string | null,
+};
 
 /**  Where the paper is. */
 export type InputSource = "flatbed" | 
@@ -276,7 +344,7 @@ export type ScanRequest = {
 };
 
 /**  How a call to `start_scan` / `continue_manual_duplex` ended. */
-export type ScanResult = { kind: "completed"; kept: number; skipped: number } | { kind: "awaitingFlip"; fronts: number } | { kind: "cancelled" };
+export type ScanResult = { kind: "completed"; kept: number; skipped: number } | { kind: "awaitingFlip"; fronts: number } | { kind: "cancelled" } | { kind: "failed"; reason: FailReason; message: string };
 
 /**  One scan request as sent to a device. */
 export type ScanSettings = {
@@ -340,6 +408,15 @@ export type SourceCapabilities = {
 	maxHeightMm: number | null,
 };
 
+/**  Where items split out of one flatbed scan go. */
+export type SplitGrouping = "sameGroup" | "byKind";
+
+/**  The result of Undo / Redo: which step it was, and the session after it. */
+export type StepResult = {
+	label: string,
+	result: EditResult,
+};
+
 /**  How the app talks to a scanner. */
 export type Transport = 
 /**  Driverless network/USB scanning over HTTP(S) (AirScan / Mopria, also `ipp-usb`). */
@@ -354,6 +431,27 @@ export type Transport =
 "ica" | 
 /**  Android host bridge (later). */
 "androidBridge";
+
+/**  How this build can update itself. */
+export type UpdateSupport = {
+	/**
+	 *  The updater can replace this build in place (AppImage on Linux). Otherwise the UI only
+	 *  tells the user and links to the download page.
+	 */
+	selfUpdate: boolean,
+};
+
+/**  A named, one-click scan + AI + grouping + export setup. */
+export type WorkflowPreset = {
+	id: string,
+	name: string,
+	scan: ScanSettings,
+	duplex: DuplexMode,
+	blank: BlankPolicy,
+	grouping: GroupingRule,
+	ai: AiOptions,
+	export: ExportOptions,
+};
 
 /* Tauri Specta runtime */
 type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;

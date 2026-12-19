@@ -6,7 +6,7 @@ documents. Everything stays on your computer.
 
 ![Scannix with two documents scanned from the virtual duplex scanner](docs/screenshots/studio-light.png)
 
-> **Status: early (v0.2.0).** Network scanners (eSCL / AirScan, found automatically or added by
+> **Status: early (v0.3.0).** Network scanners (eSCL / AirScan, found automatically or added by
 > address), USB scanners through `ipp-usb` or SANE, and built-in virtual scanners for trying it
 > without hardware. See [PLAN.md](PLAN.md).
 >
@@ -22,7 +22,15 @@ documents. Everything stays on your computer.
 - Blank page detection; set-aside pages wait in **Skipped blanks** and can be restored
 - Automatic documents: every *N* pages, or at a blank separator sheet
 - Raw scans are never changed; the last session reopens after a restart
-- Light and dark themes, adjustable glass effects
+- Undo and redo for every edit, even deleted pages and whole scans
+- Drag pages between documents, turn them (R), merge documents
+- Presets for scan settings, a first-run setup and a Settings screen
+- Clear help when a scan stops (paper jam, cover open, scanner unreachable)
+- Light and dark themes, adjustable glass effects; in-app updates
+
+![Pages sorted into two documents, with a feature hint](docs/screenshots/studio-dark.png)
+
+![First-run setup](docs/screenshots/setup-light.png)
 
 ![The two-sided scan flip step](docs/screenshots/two-sided-dark.png)
 
@@ -37,6 +45,9 @@ cargo test             # Rust tests (also regenerates src/lib/bindings.ts)
 npm test               # UI tests
 npm run tauri build    # AppImage / deb / rpm
 ```
+
+Release builds that update in-app are signed with the updater key: set
+`TAURI_SIGNING_PRIVATE_KEY` (and its password) before `npm run tauri build`.
 
 ## Layout
 

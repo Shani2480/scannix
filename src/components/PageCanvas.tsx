@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Image as KImage, Layer, Rect, Stage } from "react-konva";
 import type Konva from "konva";
-import { Maximize, Minus, Plus, ScanLine } from "lucide-react";
+import { Maximize, Minus, Plus, RotateCcw, RotateCw, ScanLine } from "lucide-react";
 import { pageUrl } from "@/lib/utils";
 import { useApp } from "@/store";
 import { PreviewCanvas } from "./PreviewCanvas";
+import { useHint } from "./Hint";
 
 const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 8;
@@ -76,7 +77,8 @@ function EmptyState() {
 }
 
 export function PageCanvas() {
-  const { session, selectedPage, preview, previewOpen } = useApp();
+  const { session, selectedPage, preview, previewOpen, rotate } = useApp();
+  const scanning = useApp((s) => !!s.progress);
   const page = session?.pages.find((p) => p.id === selectedPage) ?? null;
   const img = useImage(page ? pageUrl(page.id, "view", page.edits.quarterTurns) : null);
   const box = useRef<HTMLDivElement>(null);
@@ -121,6 +123,8 @@ export function PageCanvas() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const rotateHint = useHint("rotate", "top", !!page);
+
   // 100 % = the page at its real size on a 96 dpi screen.
   const shownWidthInches = page ? (page.edits.quarterTurns % 2 ? page.heightPx : page.widthPx) / page.dpi : 1;
   const zoomPct = img ? Math.round(((view.scale * img.width) / (shownWidthInches * 96)) * 100) : 100;
@@ -155,19 +159,27 @@ export function PageCanvas() {
       )}
       {page && (
         <div className="frost-float absolute bottom-4 left-1/2 flex -translate-x-1/2 items-center gap-1 p-1">
-          <button type="button" className="icon-btn" title="Zoom out (Ctrl −)" onClick={() => zoomAt(0.8)}>
+          <button type="button" className="icon-btn" title="Zoom out (Ctrl −)" aria-label="Zoom out" onClick={() => zoomAt(0.8)}>
             <Minus className="size-4" />
           </button>
           <span className="min-w-12 text-center font-mono text-[12px] tabular-nums">{zoomPct}%</span>
-          <button type="button" className="icon-btn" title="Zoom in (Ctrl +)" onClick={() => zoomAt(1.25)}>
+          <button type="button" className="icon-btn" title="Zoom in (Ctrl +)" aria-label="Zoom in" onClick={() => zoomAt(1.25)}>
             <Plus className="size-4" />
           </button>
           <span className="mx-1 h-4 w-px bg-[var(--hairline)]" />
-          <button type="button" className="icon-btn" title="Fit to window (Ctrl 0)" onClick={fit}>
+          <button type="button" className="icon-btn" title="Fit to window (Ctrl 0)" aria-label="Fit to window" onClick={fit}>
             <Maximize className="size-4" />
           </button>
           <span className="mx-1 h-4 w-px bg-[var(--hairline)]" />
-          <span className="px-2 font-mono text-[11px] text-muted-foreground tabular-nums">
+          <button type="button" className="icon-btn" title="Turn left (Shift R)" aria-label="Turn left" disabled={scanning} onClick={() => void rotate(-1)}>
+            <RotateCcw className="size-4" />
+          </button>
+          <button ref={rotateHint.ref} type="button" className="icon-btn" title="Turn right (R)" aria-label="Turn right" disabled={scanning} onClick={() => void rotate(1)}>
+            <RotateCw className="size-4" />
+          </button>
+          {rotateHint.bubble}
+          <span className="mx-1 h-4 w-px bg-[var(--hairline)]" />
+          <span className="px-2 font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">
             {page.dpi} dpi · {Math.round((page.widthPx / page.dpi) * 25.4)}×{Math.round((page.heightPx / page.dpi) * 25.4)} mm
           </span>
         </div>

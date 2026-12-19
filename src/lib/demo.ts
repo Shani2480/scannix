@@ -65,6 +65,35 @@ export async function runDemo(name: string) {
     s.setPref("dpi", 150);
     s.setPref("grouping", "blankSeparator");
     await s.scan();
+  } else if (script === "setup" || script === "setup2" || script === "setup3") {
+    useApp.setState({ setupOpen: true });
+    for (let i = script === "setup" ? 0 : script === "setup2" ? 1 : 2; i > 0; i--) {
+      await wait(300);
+      document.querySelector<HTMLButtonElement>("[data-autofocus]")?.click();
+    }
+  } else if (script === "studio") {
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "adfDuplex", dpi: 150, skipBlanks: true, grouping: "blankSeparator" });
+    await s.scan();
+    await wait(200);
+    await s.rotate(1);
+  } else if (script === "job") {
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "adfDuplex", dpi: 300, skipBlanks: true, grouping: "blankSeparator" });
+    void s.scan();
+  } else if (script === "jam") {
+    await s.selectScanner("mock:feeder");
+    s.setPrefs({ source: "adf", dpi: 150 });
+    useApp.setState({ failure: { reason: "paperJam", message: "paper jam: clear the feeder and try again" } });
+  } else if (script === "settings") {
+    s.openSettings("scanning");
+  } else if (script === "updates") {
+    useApp.setState({
+      update: { status: "available", version: "0.4.0", date: "2027-01-15", notes: "Straighten tilted pages automatically.\nSplit several photos on the glass into separate pages." },
+    });
+    s.openSettings("updates");
+  } else if (script === "whatsnew") {
+    useApp.setState({ whatsNewSince: "0.2.0" });
   } else if (script === "flatbed") {
     await s.selectScanner("mock:duo");
     s.setPref("source", "flatbed");

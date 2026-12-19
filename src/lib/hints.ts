@@ -1,0 +1,31 @@
+/**
+ * "New: …" feature hints: one at a time, next to the feature, dismissed for good with a tap.
+ * Only Scannix's special features get one. Order = priority: the first hint whose feature is on
+ * screen (and not dismissed) is the one shown.
+ */
+import { create } from "zustand";
+
+export const HINTS = [
+  { id: "add-by-address", text: "Scanner not listed? Add it by its IP address from the scanner menu." },
+  { id: "preview-area", text: "Preview the glass, then drag a box to scan just one photo." },
+  { id: "presets", text: "Save your scan settings as a preset and switch with one click." },
+  { id: "blank-separator", text: "Put an empty sheet between documents and Scannix splits them for you." },
+  { id: "manual-duplex", text: "Two-sided pages on a one-sided feeder: scan the fronts, turn the stack, scan the backs." },
+  { id: "drag-pages", text: "Drag pages to reorder them or move them to another document. Alt + arrow keys work too." },
+  { id: "rotate", text: "Press R to turn a page, Shift R to turn it back. The scan itself stays untouched." },
+  { id: "undo", text: "Every change can be undone, even deleted pages and whole scans (Ctrl Z)." },
+] as const;
+
+export type HintId = (typeof HINTS)[number]["id"];
+
+/** Which hint anchors are on screen right now. */
+export const useHintAnchors = create<{ mounted: HintId[]; add: (id: HintId) => void; remove: (id: HintId) => void }>((set) => ({
+  mounted: [],
+  add: (id) => set((s) => (s.mounted.includes(id) ? s : { mounted: [...s.mounted, id] })),
+  remove: (id) => set((s) => ({ mounted: s.mounted.filter((m) => m !== id) })),
+}));
+
+/** The hint to show: the first in priority order that is on screen and not dismissed. */
+export function pickHint(mounted: readonly string[], dismissed: readonly string[]): HintId | null {
+  return HINTS.find((h) => mounted.includes(h.id) && !dismissed.includes(h.id))?.id ?? null;
+}

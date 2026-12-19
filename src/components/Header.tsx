@@ -1,8 +1,10 @@
-import { Check, ChevronDown, Loader2, Monitor, Moon, Palette, Plus, RefreshCw, Sun, X } from "lucide-react";
-import type { ScannerInfo, ScannerStatus } from "@/lib/bindings";
+import { useState } from "react";
+import { Bookmark, BookmarkPlus, Check, ChevronDown, Loader2, Monitor, Moon, Palette, Plus, Redo2, RefreshCw, Settings, Sun, Undo2, X } from "lucide-react";
+import type { ScannerInfo, ScannerStatus, WorkflowPreset } from "@/lib/bindings";
 import { releaseNotes } from "@/lib/releaseNotes";
 import { cn, plural } from "@/lib/utils";
-import { useApp, type Glass, type Theme } from "@/store";
+import { presetMatches, useApp, type Glass, type Theme } from "@/store";
+import { useHint } from "./Hint";
 import { LogoMark } from "./LogoMark";
 import { Popover } from "./Popover";
 import { SegTrack } from "./controls";
@@ -70,8 +72,11 @@ function ScannerPill() {
   const real = scanners.filter((s) => s.transport !== "mock" && !s.duplicateOf);
   const twins = scanners.filter((s) => s.duplicateOf);
   const virtual = scanners.filter((s) => s.transport === "mock");
+  // Worth pointing out when the search found nothing real.
+  const hint = useHint("add-by-address", "bottom", !discovering && real.length === 0 && scanners.length > 0);
   return (
     <>
+    {hint.bubble}
     <span className="sr-only" aria-live="polite">
       {discovering ? "Searching for scanners" : `${plural(real.length, "scanner")} found`}
     </span>
@@ -80,6 +85,7 @@ function ScannerPill() {
       className="w-[340px]"
       trigger={(open) => (
         <button
+          ref={hint.ref}
           type="button"
           aria-haspopup="menu"
           aria-expanded={open}
@@ -178,6 +184,7 @@ function WhatsNew() {
   return (
     <Popover
       label="What's new"
+      role="dialog"
       className="w-[340px]"
       trigger={(open) => (
         <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-label={`Version ${version}, what's new`} className="rounded-[5px] px-1 font-mono text-[11px] text-muted-foreground hover:bg-signal-soft hover:text-foreground">
@@ -214,10 +221,11 @@ function ViewMenu() {
   return (
     <Popover
       label="Appearance"
+      role="dialog"
       align="right"
-      className="w-[300px] origin-top-right"
+      className="w-[300px]"
       trigger={(open) => (
-        <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label="Appearance" className={cn("icon-btn", open && "bg-signal-soft text-foreground")}>
+        <button type="button" aria-haspopup="dialog" aria-expanded={open} aria-label="Appearance" className={cn("icon-btn", open && "bg-signal-soft text-foreground")}>
           <Palette className="size-4" />
         </button>
       )}
@@ -257,18 +265,185 @@ function ViewMenu() {
   );
 }
 
-export function Header() {
+function PresetRow({ p, current, onPick, onDelete }: { p: WorkflowPreset; current: boolean; onPick: () => void; onDelete: () => void }) {
   return (
-    <header className="frost-chrome relative z-30 flex h-12 shrink-0 items-center gap-3 border-b border-[var(--hairline)] px-3">
+    <div className="group/row relative flex items-center">
+      <button type="button" role="menuitemradio" aria-checked={current} className="menu-item flex-1" onClick={onPick}>
+        <Bookmark />
+        <span className="min-w-0 flex-1 truncate text-left">{p.name}</span>
+        <Check className={cn("!size-3.5", current ? "!text-signal" : "invisible")} />
+        <span className="w-6 shrink-0" aria-hidden />
+      </button>
+      <button
+        type="button"
+        aria-label={`Delete preset ${p.name}`}
+        title="Delete preset"
+        onClick={onDelete}
+        className="absolute right-1 grid size-6 place-items-center rounded-[5px] text-muted-foreground/0 transition-colors group-hover/row:text-muted-foreground/70 hover:bg-destructive/10 hover:!text-destructive focus-visible:text-destructive"
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function PresetPill() {
+  const { presets, prefs, applyPreset, savePreset, deletePreset, progress, openSettings } = useApp();
+  const current = presets.find((p) => presetMatches(p, prefs));
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState("");
+  const hint = useHint("presets", "bottom");
+  return (
+    <>
+      {hint.bubble}
+      <Popover
+        label="Presets"
+        className="w-[280px]"
+        trigger={(open) => (
+          <button
+            ref={hint.ref}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-label={`Preset: ${current?.name ?? "custom settings"}. Choose preset`}
+            disabled={!!progress}
+            onClick={() => setNaming(false)}
+            className={cn("capsule gap-2 px-3 text-[13px] transition-colors hover:bg-signal-soft disabled:opacity-60", open && "bg-signal-soft")}
+          >
+            <Bookmark className={cn("size-3.5", current ? "text-signal" : "text-muted-foreground")} />
+            <span className={cn("max-w-[160px] truncate", !current && "text-muted-foreground")}>{current?.name ?? "Custom"}</span>
+            <ChevronDown className="size-3.5 text-muted-foreground" />
+          </button>
+        )}
+      >
+        {(close) => (
+          <>
+            <div className="menu-label">Presets</div>
+            {presets.length ? (
+              presets.map((p) => (
+                <PresetRow
+                  key={p.id}
+                  p={p}
+                  current={p.id === current?.id}
+                  onPick={() => {
+                    applyPreset(p);
+                    close();
+                  }}
+                  onDelete={() => void deletePreset(p)}
+                />
+              ))
+            ) : (
+              <p className="px-2 py-1.5 text-[12px] text-muted-foreground">No presets yet.</p>
+            )}
+            <div className="menu-sep" />
+            {naming ? (
+              <form
+                className="flex items-center gap-1.5 p-1"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!name.trim()) return;
+                  void savePreset(name).then(() => {
+                    setName("");
+                    setNaming(false);
+                    close();
+                  });
+                }}
+              >
+                <input
+                  autoFocus
+                  data-menu-focus
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Preset name"
+                  aria-label="Preset name"
+                  maxLength={60}
+                  className="field h-8 min-w-0 flex-1"
+                />
+                <button type="submit" disabled={!name.trim()} className="h-8 rounded-[6px] bg-primary px-2.5 text-[12px] font-medium text-primary-foreground disabled:opacity-50">
+                  Save
+                </button>
+              </form>
+            ) : (
+              <button type="button" role="menuitem" className="menu-item" onClick={() => setNaming(true)}>
+                <BookmarkPlus /> Save current settings…
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              className="menu-item"
+              onClick={() => {
+                close();
+                openSettings("scanning");
+              }}
+            >
+              <Settings /> Manage presets
+            </button>
+          </>
+        )}
+      </Popover>
+    </>
+  );
+}
+
+function UndoRedo() {
+  const { history, undo, redo, progress } = useApp();
+  const hint = useHint("undo", "bottom", !!history.undo);
+  return (
+    <div ref={hint.ref} className="capsule p-0" role="group" aria-label="Undo and redo">
+      {hint.bubble}
+      <button
+        type="button"
+        className="grid h-full w-9 place-items-center rounded-l-[inherit] text-muted-foreground transition-colors hover:bg-signal-soft hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
+        disabled={!history.undo || !!progress}
+        onClick={() => void undo()}
+        aria-label={history.undo ? `Undo ${history.undo}` : "Nothing to undo"}
+        title={history.undo ? `Undo ${history.undo.toLowerCase()} (Ctrl Z)` : "Nothing to undo"}
+      >
+        <Undo2 className="size-4" />
+      </button>
+      <span className="h-4 w-px bg-[var(--hairline)]" aria-hidden />
+      <button
+        type="button"
+        className="grid h-full w-9 place-items-center rounded-r-[inherit] text-muted-foreground transition-colors hover:bg-signal-soft hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
+        disabled={!history.redo || !!progress}
+        onClick={() => void redo()}
+        aria-label={history.redo ? `Redo ${history.redo}` : "Nothing to redo"}
+        title={history.redo ? `Redo ${history.redo.toLowerCase()} (Ctrl Shift Z)` : "Nothing to redo"}
+      >
+        <Redo2 className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+export function Header() {
+  const { openSettings, update } = useApp();
+  return (
+    <header className="frost-chrome relative z-30 grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-[var(--hairline)] px-3">
       <div className="flex items-center gap-2">
         <LogoMark />
         <span className="font-heading text-[17px] font-semibold tracking-tight">Scannix</span>
         <WhatsNew />
       </div>
-      <div className="mx-auto">
+      <div className="flex items-center gap-2">
         <ScannerPill />
+        <PresetPill />
       </div>
-      <ViewMenu />
+      <div className="flex items-center justify-end gap-1.5">
+        <UndoRedo />
+        <ViewMenu />
+        <button
+          type="button"
+          className="icon-btn relative"
+          aria-label={update.status === "available" ? `Settings (version ${update.version} available)` : "Settings"}
+          title="Settings (Ctrl ,)"
+          onClick={() => openSettings(update.status === "available" ? "updates" : "appearance")}
+        >
+          <Settings className="size-4" />
+          {update.status === "available" && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-signal" aria-hidden />}
+        </button>
+      </div>
     </header>
   );
 }

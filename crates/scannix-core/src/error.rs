@@ -10,6 +10,13 @@ pub enum Error {
     Busy,
     #[error("the feeder is empty")]
     FeederEmpty,
+    #[error("paper jam: clear the feeder and try again")]
+    PaperJam,
+    #[error("the scanner cover is open")]
+    CoverOpen,
+    /// The scanner can't be reached (switched off, asleep, other network).
+    #[error("{0}")]
+    Unreachable(String),
     #[error("scan cancelled")]
     Cancelled,
     #[error("page not found")]

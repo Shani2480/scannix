@@ -25,7 +25,11 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["appimage", "deb", "rpm"],
+    "targets": [
+      "appimage",
+      "deb",
+      "rpm"
+    ],
     "category": "Graphics",
     "shortDescription": "Fast, local-first image and document scanning",
     "license": "GPL-3.0-or-later",
@@ -36,5 +40,13 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk5RjM5MUVDRERCOEMwMzEKUldReHdMamQ3Skh6bVJhYWZKRTl0eXNVa1VJaHB3Sy8zNitMcHVLQ1FPWWFoN25acUhxMDg2NmMK",
+      "endpoints": [
+        "https://github.com/Shani2480/scannix/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

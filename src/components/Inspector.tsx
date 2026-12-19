@@ -1,23 +1,30 @@
-import { Crop, Eye, Layers, RefreshCw, ScanLine, Settings2, SlidersHorizontal, Square, StopCircle, X } from "lucide-react";
-import type { ColorMode, InputSource } from "@/lib/bindings";
-import { cn } from "@/lib/utils";
-import { useApp, type GroupingKind, type PaperKind } from "@/store";
+import { useEffect, useState } from "react";
+import { AlertTriangle, ChevronRight, Crop, Eye, Layers, PlugZap, RefreshCw, RotateCcw, ScanLine, Settings2, SlidersHorizontal, Square, StopCircle, X } from "lucide-react";
+import type { ColorMode, FailReason, InputSource } from "@/lib/bindings";
+import { clock, cn, plural } from "@/lib/utils";
+import { failTitle, useApp, type GroupingKind, type PaperKind } from "@/store";
 import { Card, SegTrack, SettingRow, Slider, Switch } from "./controls";
+import { useHint } from "./Hint";
 
 const SOURCE_LABEL: Record<InputSource, string> = { flatbed: "Glass", adf: "Feeder", adfDuplex: "Two-sided" };
 
 const mm = (v: number | null) => Math.round(v ?? 0);
+const COLOR_SHORT: Record<ColorMode, string> = { color: "Colour", grayscale: "Grey", blackWhite: "B & W" };
+const PAPER_SHORT: Record<PaperKind, string> = { auto: "Auto", a4: "A4", a5: "A5", letter: "Letter", photo10x15: "10×15", custom: "Custom" };
 
 /** Flatbed only: a quick preview to choose part of the glass. */
 function PreviewRow() {
   const { previewScan, showPreview, progress, area, setArea, preview, previewOpen } = useApp();
   const canShow = !!preview && !previewOpen;
+  const hint = useHint("preview-area", "left", !preview);
   const btn =
     "flex h-8 items-center gap-1.5 rounded-lg border border-[var(--hairline)] px-3 text-[12.5px] transition-colors hover:bg-signal-soft disabled:opacity-50";
   return (
     <div className="grid gap-2">
+      {hint.bubble}
       <div className="flex flex-wrap items-center gap-2">
         <button
+          ref={hint.ref}
           type="button"
           onClick={() => (canShow ? showPreview() : void previewScan())}
           disabled={!!progress}
@@ -79,12 +86,18 @@ function SourceCard() {
 function BatchCard() {
   const { prefs, setPref } = useApp();
   const feeder = prefs.source === "adf";
+  const duplexHint = useHint("manual-duplex", "left", feeder && !prefs.manualDuplex);
+  const separatorHint = useHint("blank-separator", "left", prefs.grouping !== "blankSeparator");
   return (
     <Card title="Two-sided & batches" icon={<Layers />}>
+      {duplexHint.bubble}
+      {separatorHint.bubble}
       {feeder && (
-        <SettingRow title="Two-sided on this feeder" hint="Scan the fronts, turn the stack over, scan the backs.">
-          <Switch label="Two-sided on this feeder" checked={prefs.manualDuplex} onChange={(v) => setPref("manualDuplex", v)} />
-        </SettingRow>
+        <div ref={duplexHint.ref}>
+          <SettingRow title="Two-sided on this feeder" hint="Scan the fronts, turn the stack over, scan the backs.">
+            <Switch label="Two-sided on this feeder" checked={prefs.manualDuplex} onChange={(v) => setPref("manualDuplex", v)} />
+          </SettingRow>
+        </div>
       )}
       <SettingRow title="Set blank pages aside" hint="They wait in Skipped blanks.">
         <Switch label="Set blank pages aside" checked={prefs.skipBlanks} onChange={(v) => setPref("skipBlanks", v)} />
@@ -109,6 +122,7 @@ function BatchCard() {
         </label>
         <div className="flex gap-2">
           <select
+            ref={separatorHint.ref}
             id="grouping"
             className="field min-w-0 flex-1"
             value={prefs.grouping}
@@ -146,8 +160,29 @@ function QualityCard() {
   const src = caps?.sources.find((s) => s.source === prefs.source);
   const dpis = (src?.resolutions ?? [150, 300, 600]).filter((d) => d >= 150).slice(0, 4);
   const modes = src?.colorModes ?? ["color", "grayscale", "blackWhite"];
+  const paperLabel = area ? `${mm(area.widthMm)}×${mm(area.heightMm)} mm` : prefs.paper === "auto" ? null : PAPER_SHORT[prefs.paper];
+  const summary = [`${prefs.dpi} dpi`, COLOR_SHORT[prefs.colorMode], paperLabel].filter(Boolean).join(" · ");
+  const open = prefs.qualityOpen;
   return (
-    <Card title="Quality" icon={<SlidersHorizontal />}>
+    <Card
+      title="Quality"
+      icon={<SlidersHorizontal />}
+      action={
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={open ? "quality-body" : undefined}
+          onClick={() => setPref("qualityOpen", !open)}
+          className="-my-1 -mr-1.5 flex h-7 min-w-0 items-center gap-1.5 rounded-[6px] px-1.5 text-[11.5px] font-normal tracking-normal text-muted-foreground normal-case transition-colors hover:bg-signal-soft hover:text-foreground"
+        >
+          {!open && <span className="truncate tabular-nums">{summary}</span>}
+          {open && <span>Hide</span>}
+          <ChevronRight className={cn("!size-3.5 shrink-0 transition-transform duration-200", open && "rotate-90")} />
+        </button>
+      }
+    >
+      {open && (
+      <div id="quality-body" className="animate-fade grid gap-3">
       <div className="grid gap-1.5">
         <span className="text-[11.5px] text-muted-foreground">Resolution (dpi)</span>
         <SegTrack<number> label="Resolution" value={prefs.dpi} onChange={(v) => setPref("dpi", v)} options={dpis.map((d) => ({ value: d, label: <span className="font-mono">{d}</span> }))} />
@@ -185,51 +220,158 @@ function QualityCard() {
           <option value="photo10x15">Photo · 10 × 15 cm</option>
         </select>
       </div>
+      </div>
+      )}
     </Card>
   );
 }
 
-function ScanFooter() {
-  const { progress, scan, cancel, prefs, caps } = useApp();
-  const area = useApp((s) => (s.prefs.source === "flatbed" ? s.area : null));
-  const ready = !!prefs.scannerId && !!caps;
-  if (progress) {
-    const pct = Math.max(2, Math.round(progress.fraction * 100));
-    return (
-      <div className="glass-card animate-fade grid gap-2.5 p-3.5" aria-live="polite">
-        <div className="flex items-baseline gap-2">
-          <span className="eyebrow">{progress.preview ? "Previewing" : progress.passes > 1 ? `Pass ${progress.pass} of ${progress.passes}` : "Scanning"}</span>
-          {!progress.preview && <span className="ml-auto font-heading text-xl font-semibold tabular-nums">Page {progress.page}</span>}
-        </div>
-        <div className="relative h-1.5 overflow-hidden rounded-full bg-foreground/[.08]">
-          <div className="h-full rounded-full bg-signal transition-[width] duration-300 ease-out" style={{ width: `${pct}%` }} />
-          <div className="animate-shimmer absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/40 to-transparent" />
-        </div>
-        <button
-          type="button"
-          onClick={cancel}
-          className="flex h-9 items-center justify-center gap-2 rounded-lg border border-[var(--hairline)] text-[13px] transition-colors hover:bg-destructive/10 hover:text-destructive"
-        >
-          <StopCircle className="size-4" /> Stop
-        </button>
-        <p className="text-center text-[11px] text-muted-foreground">{progress.preview ? "A preview is never added to your pages." : "Pages already scanned are kept."}</p>
-      </div>
-    );
-  }
+/** A small determinate ring for the current page (house style: signal arc, soft glow, ticks). */
+function Ring({ value, size = 64, indeterminate = false }: { value: number; size?: number; indeterminate?: boolean }) {
+  const r = size / 2 - 5;
+  const c = 2 * Math.PI * r;
   return (
-    <button
-      type="button"
-      onClick={() => void scan()}
-      disabled={!ready}
-      title="Scan (Ctrl Enter)"
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90 drop-shadow-[0_0_6px_var(--signal-soft)]" aria-hidden>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity={0.08} strokeWidth={4} />
+      {Array.from({ length: 24 }, (_, i) => {
+        const a = (i / 24) * 2 * Math.PI;
+        const [r1, r2] = [r - 7, r - (i % 6 ? 8.5 : 10)];
+        return <line key={i} x1={size / 2 + r1 * Math.cos(a)} y1={size / 2 + r1 * Math.sin(a)} x2={size / 2 + r2 * Math.cos(a)} y2={size / 2 + r2 * Math.sin(a)} stroke="currentColor" strokeOpacity={0.18} strokeWidth={1} />;
+      })}
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        fill="none"
+        stroke="var(--signal)"
+        strokeWidth={4}
+        strokeLinecap="round"
+        strokeDasharray={c}
+        strokeDashoffset={indeterminate ? c * 0.72 : c * (1 - Math.max(0.02, value))}
+        className={indeterminate ? "animate-sweep origin-center" : "transition-[stroke-dashoffset] duration-500 ease-out"}
+        style={indeterminate ? { transformBox: "fill-box" } : undefined}
+      />
+    </svg>
+  );
+}
+
+function useNow(active: boolean) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [active]);
+  return now;
+}
+
+function JobCard() {
+  const { progress, cancel } = useApp();
+  const now = useNow(!!progress);
+  if (!progress) return null;
+  const stage = progress.preview ? "Previewing" : progress.passes > 1 ? (progress.pass === 1 ? "Fronts" : "Backs") : "Scanning";
+  return (
+    <div className="glass-card animate-fade grid gap-3 p-3.5">
+      <span className="sr-only" aria-live="polite">
+        {progress.preview ? "Previewing" : `Scanning page ${progress.page}${progress.done ? `, ${progress.done} done` : ""}`}
+      </span>
+      <div className="flex items-center gap-3" aria-hidden>
+        <div className="relative grid place-items-center">
+          {/* The scanner reports progress within a page only; before the first update it's unknown. */}
+          <Ring value={progress.fraction} indeterminate={progress.fraction <= 0} />
+          <span className="absolute font-heading text-[19px] font-semibold tabular-nums">{progress.preview ? "" : progress.page}</span>
+          {progress.preview && <Eye className="absolute size-5 text-signal" aria-hidden />}
+        </div>
+        <div className="grid min-w-0 flex-1 gap-1">
+          <span className="eyebrow">{progress.passes > 1 ? `${stage} · pass ${progress.pass} of ${progress.passes}` : stage}</span>
+          <span className="text-[13px]">
+            {progress.preview ? "The whole glass, quickly" : `Page ${progress.page}${progress.done ? ` · ${plural(progress.done, "page")} done` : ""}`}
+          </span>
+          <span className="w-fit rounded-full bg-foreground/[.06] px-2 py-px font-mono text-[11px] text-muted-foreground tabular-nums">Elapsed {clock(now - progress.startedAt)}</span>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={cancel}
+        className="flex h-9 items-center justify-center gap-2 rounded-lg border border-[var(--hairline)] text-[13px] transition-colors hover:bg-destructive/10 hover:text-destructive"
+      >
+        <StopCircle className="size-4" /> Stop <kbd className="font-mono text-[10.5px] text-muted-foreground">Esc</kbd>
+      </button>
+      <p className="text-center text-[11px] text-muted-foreground">
+        {progress.preview ? "A preview is never added to your pages." : "Pages already scanned are kept. You can step away."}
+      </p>
+    </div>
+  );
+}
+
+const FIX: Record<FailReason, string> = {
+  paperJam: "Open the feeder cover, gently pull out the stuck sheet, and put the rest of the stack back. Pages scanned before the jam are kept.",
+  coverOpen: "Close the scanner's lid or feeder cover, then try again.",
+  feederEmpty: "Load the pages into the feeder, then try again. Or switch to the glass.",
+  busy: "Someone else may be using it, or it's still finishing a job. Wait a moment, then try again.",
+  unreachable: "Check it's switched on and awake, and on the same network as this computer.",
+  other: "",
+};
+
+function RecoveryCard() {
+  const { failure, dismissFailure, refreshScanners, discovering } = useApp();
+  if (!failure) return null;
+  const tone = failure.reason === "unreachable" || failure.reason === "other" ? "destructive" : "amber";
+  const fix = FIX[failure.reason] || `${failure.message.charAt(0).toUpperCase()}${failure.message.slice(1)}.`;
+  return (
+    <div
+      role="alert"
       className={cn(
-        "cta-glow flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary font-medium text-primary-foreground transition-[filter,opacity] hover:brightness-110 disabled:opacity-50",
+        "animate-rise grid gap-2.5 rounded-xl border p-3.5",
+        tone === "amber" ? "border-amber-500/40 bg-amber-500/[.07]" : "border-destructive/40 bg-destructive/[.06]",
       )}
     >
-      <ScanLine className="size-5" /> Scan
-      {area && <span className="text-[12px] font-normal opacity-85">· {mm(area.widthMm)}×{mm(area.heightMm)} mm</span>}
-      <kbd className="ml-1 rounded-[4px] bg-black/15 px-1.5 py-px font-mono text-[10.5px] font-normal">Ctrl ↵</kbd>
-    </button>
+      <div className="flex items-start gap-2.5">
+        <span className={cn("grid size-8 shrink-0 place-items-center rounded-lg", tone === "amber" ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-destructive/12 text-destructive")}>
+          {failure.reason === "unreachable" ? <PlugZap className="size-4" /> : <AlertTriangle className="size-4" />}
+        </span>
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-[13.5px] font-medium">{failTitle(failure.reason)}</span>
+          <p className="text-[12px] leading-snug text-muted-foreground">{fix}</p>
+        </div>
+        <button type="button" onClick={dismissFailure} aria-label="Dismiss" className="icon-btn -mt-1 -mr-1 size-6">
+          <X className="size-3.5" />
+        </button>
+      </div>
+      {failure.reason === "unreachable" && (
+          <button
+            type="button"
+            disabled={discovering}
+            onClick={() => void refreshScanners()}
+            className="flex h-8 items-center justify-center gap-1.5 rounded-lg border border-[var(--hairline)] text-[12.5px] transition-colors hover:bg-signal-soft disabled:opacity-60"
+          >
+            <RefreshCw className={cn("size-3.5", discovering && "animate-spin")} /> Search again
+          </button>
+      )}
+    </div>
+  );
+}
+
+function ScanFooter() {
+  const { progress, scan, prefs, caps, failure } = useApp();
+  const area = useApp((s) => (s.prefs.source === "flatbed" ? s.area : null));
+  const ready = !!prefs.scannerId && !!caps;
+  if (progress) return <JobCard />;
+  return (
+    <>
+      <RecoveryCard />
+      <button
+        type="button"
+        onClick={() => void scan()}
+        disabled={!ready}
+        title="Scan (Ctrl Enter)"
+        className="cta-glow flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary font-medium text-primary-foreground transition-[filter,opacity] hover:brightness-110 disabled:opacity-50"
+      >
+        {failure ? <RotateCcw className="size-5" /> : <ScanLine className="size-5" />} {failure ? "Try again" : "Scan"}
+        {area && <span className="text-[12px] font-normal opacity-85">· {mm(area.widthMm)}×{mm(area.heightMm)} mm</span>}
+        <kbd className="ml-1 rounded-[4px] bg-black/15 px-1.5 py-px font-mono text-[10.5px] font-normal">Ctrl ↵</kbd>
+      </button>
+    </>
   );
 }
 

@@ -8,9 +8,11 @@ pub mod config;
 pub mod duplex;
 pub mod error;
 pub mod grouping;
+pub mod history;
 pub mod imaging;
 pub mod model;
 pub mod scan;
 pub mod session;
+pub mod settings;
 
 pub use error::{Error, Result};

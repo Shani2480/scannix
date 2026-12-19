@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { ArrowRight } from "lucide-react";
 import { plural } from "@/lib/utils";
 import { useApp } from "@/store";
@@ -38,10 +38,7 @@ function FlipIllustration() {
 
 export function FlipDialog() {
   const { awaitingFlip, prefs, setPref, continueDuplex, discardDuplex } = useApp();
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const card = useRef<HTMLDivElement>(null);
-
-  useEffect(() => setConfirmDiscard(false), [awaitingFlip]);
 
   // Keep keyboard focus inside the dialog while it is open.
   useEffect(() => {
@@ -59,8 +56,8 @@ export function FlipDialog() {
 
   if (awaitingFlip === null) return null;
   return (
-    <div className="dialog-backdrop animate-fade fixed inset-0 z-50 grid place-items-center p-6" role="dialog" aria-modal aria-labelledby="flip-title">
-      <div ref={card} className="frost-float dialog-card animate-dialog grid w-full max-w-[440px] gap-4 p-5 text-foreground">
+    <div className="dialog-backdrop animate-fade fixed inset-0 z-50 grid place-items-center p-6" >
+      <div ref={card} role="dialog" aria-modal aria-labelledby="flip-title" className="frost-float dialog-card animate-dialog grid w-full max-w-[440px] gap-4 p-5 text-foreground">
         <div className="grid gap-1">
           <span className="eyebrow">Two-sided scan · fronts done</span>
           <h2 id="flip-title" className="font-heading text-[22px] leading-tight font-semibold">
@@ -84,15 +81,11 @@ export function FlipDialog() {
         <div className="flex items-center gap-2 pt-1">
           <button
             type="button"
-            onClick={() => (confirmDiscard ? void discardDuplex() : setConfirmDiscard(true))}
-            onBlur={() => setConfirmDiscard(false)}
-            className={
-              confirmDiscard
-                ? "h-9 rounded-lg bg-destructive/12 px-3 text-[13px] font-medium text-destructive"
-                : "h-9 rounded-lg px-3 text-[13px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-            }
+            onClick={() => void discardDuplex()}
+            title="Can be undone until the next scan"
+            className="h-9 rounded-lg px-3 text-[13px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
           >
-            {confirmDiscard ? `Discard ${plural(awaitingFlip, "front")}?` : "Discard fronts"}
+            Discard fronts
           </button>
           <button
             type="button"

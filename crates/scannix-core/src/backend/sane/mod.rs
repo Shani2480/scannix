@@ -27,8 +27,8 @@ pub(crate) fn status_error(lib: &Lib, s: Status) -> Error {
         ffi::STATUS_CANCELLED => Error::Cancelled,
         ffi::STATUS_DEVICE_BUSY => Error::Busy,
         ffi::STATUS_NO_DOCS => Error::FeederEmpty,
-        ffi::STATUS_JAMMED => Error::Device("paper jam: clear the feeder and try again".into()),
-        ffi::STATUS_COVER_OPEN => Error::Device("the scanner cover is open".into()),
+        ffi::STATUS_JAMMED => Error::PaperJam,
+        ffi::STATUS_COVER_OPEN => Error::CoverOpen,
         ffi::STATUS_UNSUPPORTED => Error::Unsupported(lib.status_text(s)),
         _ => Error::Device(lib.status_text(s)),
     }

@@ -167,6 +167,29 @@ impl Session {
         self.move_page(page, active, None)
     }
 
+    /// Append a group's pages to the group before it and remove the group. Returns the group
+    /// that received the pages, which becomes active.
+    pub fn merge_into_previous(&mut self, id: GroupId) -> Result<GroupId> {
+        let idx = self.groups.iter().position(|g| g.id == id).ok_or(Error::GroupNotFound)?;
+        if idx == 0 {
+            return Err(Error::Invalid("the first group has no group before it".into()));
+        }
+        let moved = self.groups.remove(idx);
+        let prev = &mut self.groups[idx - 1];
+        prev.pages.extend(moved.pages);
+        let prev_id = prev.id;
+        self.active_group = prev_id;
+        Ok(prev_id)
+    }
+
+    /// Turn a page by quarter turns (positive = clockwise). Non-destructive: only the edit
+    /// changes; renditions are rebuilt from the raw scan.
+    pub fn rotate_page(&mut self, page: PageId, quarter_turns: i8) -> Result<()> {
+        let p = self.pages.iter_mut().find(|p| p.id == page).ok_or(Error::PageNotFound)?;
+        p.edits.quarter_turns = (p.edits.quarter_turns as i16 + quarter_turns as i16).rem_euclid(4) as u8;
+        Ok(())
+    }
+
     /// Delete a page outright (from a group or the bin).
     pub fn delete_page(&mut self, page: PageId) -> Result<()> {
         if self.page(page).is_none() {
@@ -286,6 +309,19 @@ impl SessionStore {
         Ok(())
     }
 
+    /// Rebuild the renditions of pages whose rotation differs between `before` and `after`
+    /// (after a rotate, undo or redo). Blocking: call from a blocking thread.
+    pub fn sync_renditions(&self, before: &Session, after: &Session) -> Result<()> {
+        for p in &after.pages {
+            let changed = before.page(p.id).is_some_and(|old| old.edits.quarter_turns != p.edits.quarter_turns);
+            if changed {
+                let raw = image::open(self.page_path(after.id, p.id, Rendition::Raw))?;
+                self.write_renditions(after.id, p.id, &raw, p.edits.quarter_turns)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Delete image files of pages no longer in the session.
     pub fn collect_garbage(&self, session: &Session) -> Result<()> {
         for sub in ["raw", "view", "thumb"] {
@@ -396,6 +432,43 @@ mod tests {
         assert_eq!(s.groups.len(), 1);
         assert!(s.pages.is_empty());
         assert_eq!(s.active_group, s.groups[0].id);
+    }
+
+    #[test]
+    fn merge_into_previous_appends_pages() {
+        let mut s = Session::new();
+        let g1 = s.active_group;
+        let a = page();
+        let ida = a.id;
+        s.add_page(a, Placement::Append);
+        let g2 = s.create_group(None);
+        let b = page();
+        let idb = b.id;
+        s.add_page(b, Placement::Append);
+        assert!(s.merge_into_previous(g1).is_err());
+        assert_eq!(s.merge_into_previous(g2).unwrap(), g1);
+        assert_eq!(s.groups.len(), 1);
+        assert_eq!(s.group(g1).unwrap().pages, vec![ida, idb]);
+        assert_eq!(s.active_group, g1);
+    }
+
+    #[test]
+    fn rotation_wraps_and_rebuilds_renditions() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = SessionStore::new(tmp.path());
+        let mut s = Session::new();
+        let p = page();
+        let pid = p.id;
+        store.write_page_images(s.id, pid, &DynamicImage::new_rgb8(40, 30), 0).unwrap();
+        s.add_page(p, Placement::Append);
+        let before = s.clone();
+        s.rotate_page(pid, -1).unwrap();
+        assert_eq!(s.page(pid).unwrap().edits.quarter_turns, 3);
+        s.rotate_page(pid, 2).unwrap();
+        assert_eq!(s.page(pid).unwrap().edits.quarter_turns, 1);
+        store.sync_renditions(&before, &s).unwrap();
+        let view = image::open(store.page_path(s.id, pid, Rendition::View)).unwrap();
+        assert_eq!((view.width(), view.height()), (30, 40));
     }
 
     #[test]

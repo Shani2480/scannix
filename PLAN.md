@@ -74,20 +74,29 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
   decoding; demo runs never touch real devices
 - ⏸ WSD (WS-Scan) discovery
 
-## Phase 3: studio UI
+## Phase 3: studio UI (v0.3.0)
 
-- ⬜ First-run setup (3–5 steps, skippable): theme, scanner, AI opt-in / model download
-- ⬜ Settings screen (house layout), settings in `~/.config/scannix/settings.json` (Phase 1 keeps
-  inspector choices in localStorage)
-- ⬜ Feature hints ("New: …", one at a time, can be turned off)
-- ⬜ In-app updates (Tauri updater, GitHub Releases) + What's new screen after an update
-- ⬜ Drag pages within/between groups, "merge with previous" on a group card, undo/redo
-  (Ctrl+Z/Y) for every edit incl. deletes and discarded fronts, R / Shift+R rotate
-- ⬜ Recovery card for paper jam / cover open / offline in the scan footer (status is only a dot now)
-- ⬜ Menus: arrow-key roving focus; collapse Quality to a one-line summary
-- ⬜ Rulers (mm/cm), Space+drag pan, before/after, manual crop
-- ⬜ Preset manager + header quick switcher (built-in presets already in the model)
-- ⬜ Long-running job screen per house style; `impeccable` audit of every screen
+- ✅ First-run setup (3 steps, skippable, never shown again): theme + glass, scanner (search, add by
+  address, virtual), extras (feature hints, update check, AI model opt-in). Upgrading users skip it
+- ✅ Settings screen (house layout, Ctrl ,): Appearance, Scanning (presets, AI opt-in), Scanners
+  (forget, add, search), Feature hints (on/off, show again), Updates & about. Settings in
+  `~/.config/scannix/settings.json` (inspector prefs moved over from localStorage)
+- ✅ Feature hints ("New: …", one at a time, in context, Escape or tap dismisses for good)
+- ✅ In-app updates: Tauri updater (signed, key in `~/.tauri/scannix.key`), check at start (off in dev),
+  "Install and restart" for AppImage, download page for packages; What's new once after an update
+- ✅ Undo / redo (Ctrl Z / Ctrl Shift Z / Ctrl Y) for every page and group edit and whole scans;
+  discarded manual-duplex fronts can be brought back until the next scan
+- ✅ Drag pages within and between groups (pointer-based), Alt + arrows, merge a group into the one
+  above, R / Shift R rotate (renditions rebuilt from the untouched raw scan)
+- ✅ Recovery card for paper jam / cover open / feeder empty / busy / unreachable, with Try again;
+  clears itself when the scanner reports ready
+- ✅ Menus: arrow keys, Home / End, focus back to the trigger; Quality collapses to a one-line summary
+- ✅ Presets: header quick switcher (shows the matching preset), save current, rename, delete with Undo
+- ✅ Scan job card: ring, page count, elapsed time, Stop (Esc), "You can step away"
+- ✅ `impeccable` critique: 28/40; fixed toasts above the footer + in-app theme, screen-reader
+  announcements, hints hidden during failures, single primary action after a jam, keyboard
+  activate / rename groups (F2), valid delete buttons, update error state, copy
+- ⏸ Rulers, Space+drag pan, before/after and manual crop → Phase 4, with the edit filters they need
 
 ## Phase 4: computer vision and optional AI
 
@@ -109,5 +118,6 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - The SANE backend serialises calls through one lock; two SANE scanners can't scan at the same time.
 - Rotation/crop edits, export and AI aren't built yet; the model and storage are ready for them.
 - WebKitGTK can't nest `backdrop-filter`: dialogs and menus inside frosted bars are drawn solid.
-- Deletes can't be undone yet (they ask first where it matters).
+- Undo history lives in memory: it starts fresh after a restart (the session itself is kept).
+- In-app updates need a published GitHub release; until then the check says none was found.
 - Floats in the generated TypeScript types are `number | null` (specta allows NaN → null).

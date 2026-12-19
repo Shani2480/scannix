@@ -260,3 +260,17 @@ html[data-glass="opaque"] .dialog-backdrop {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
+
+/* The settings search pill shows focus on the whole pill, not on the bare input inside it. */
+.settings-search input:focus-visible {
+  outline: none;
+}
+.settings-search:focus-within {
+  box-shadow: 0 0 0 3px var(--ring);
+}
+
+/* Selected look gets the same clear signal treatment as other choice cards. */
+.look-pick[aria-pressed="true"] {
+  background: var(--signal-soft);
+  box-shadow: 0 0 0 1px var(--signal);
+}

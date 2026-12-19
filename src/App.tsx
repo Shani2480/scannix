@@ -8,6 +8,9 @@ import { GroupsSidebar } from "@/components/GroupsSidebar";
 import { Header } from "@/components/Header";
 import { Inspector } from "@/components/Inspector";
 import { PageCanvas } from "@/components/PageCanvas";
+import { SettingsDialog } from "@/components/SettingsDialog";
+import { SetupDialog } from "@/components/SetupDialog";
+import { WhatsNewDialog } from "@/components/WhatsNewDialog";
 
 /** Applies theme and glass level to <html>. */
 function useAppearance() {
@@ -41,8 +44,32 @@ function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useApp.getState();
-      if ((e.target as HTMLElement).closest("input, select, textarea") || s.awaitingFlip !== null || s.addScannerOpen) return;
-      if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && e.shiftKey) {
+      const mod = e.ctrlKey || e.metaKey;
+      const dialog = s.awaitingFlip !== null || s.addScannerOpen || s.setupOpen || !!s.whatsNewSince;
+      if (mod && e.key === "," && !s.setupOpen) {
+        e.preventDefault();
+        if (s.settingsSection) s.closeSettings();
+        else s.openSettings();
+        return;
+      }
+      if ((e.target as HTMLElement).closest("input, select, textarea, [role=dialog], [role=menu]") || dialog || s.settingsSection) return;
+      const key = e.key.toLowerCase();
+      if (mod && key === "z" && !e.shiftKey) {
+        e.preventDefault();
+        void s.undo();
+      } else if (mod && (key === "y" || (key === "z" && e.shiftKey))) {
+        e.preventDefault();
+        void s.redo();
+      } else if (!mod && !e.altKey && key === "r" && s.selectedPage) {
+        e.preventDefault();
+        void s.rotate(e.shiftKey ? -1 : 1);
+      } else if (e.altKey && !mod && (e.key === "ArrowLeft" || e.key === "ArrowUp")) {
+        e.preventDefault();
+        void s.movePageBy(-1);
+      } else if (e.altKey && !mod && (e.key === "ArrowRight" || e.key === "ArrowDown")) {
+        e.preventDefault();
+        void s.movePageBy(1);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && e.shiftKey) {
         e.preventDefault();
         void s.previewScan();
       } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
@@ -73,6 +100,7 @@ function useShortcuts() {
 
 export default function App() {
   const init = useApp((s) => s.init);
+  const theme = useApp((s) => s.prefs.theme);
   useEffect(() => {
     void init();
   }, [init]);
@@ -89,8 +117,11 @@ export default function App() {
         <Inspector />
       </div>
       <FlipDialog />
+      <SetupDialog />
+      <SettingsDialog />
+      <WhatsNewDialog />
       <AddScannerDialog />
-      <Toaster position="bottom-right" richColors closeButton theme="system" />
+      <Toaster position="bottom-right" richColors closeButton theme={theme} offset={{ bottom: 76, right: 16 }} />
     </div>
   );
 }
