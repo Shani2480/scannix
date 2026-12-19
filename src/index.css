@@ -1,0 +1,257 @@
+@import "tailwindcss";
+@import "@fontsource-variable/geist";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/bricolage-grotesque";
+@import "./styles/tokens.css";
+@import "./styles/frosted.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-heading: "Bricolage Grotesque Variable", var(--font-sans);
+  --font-sans: "Geist Variable", ui-sans-serif, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --color-signal: var(--signal);
+  --color-signal-soft: var(--signal-soft);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-popover: var(--popover);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-viewport: var(--viewport);
+  --color-detect: var(--detect);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+/* ── Scannix: signal orange, cyan detection, neutral scan viewport ─────────────────────────── */
+:root {
+  /* Burnt orange in light so white button text stays readable (AA). */
+  --primary: oklch(0.56 0.19 41);
+  --primary-foreground: oklch(0.99 0.005 60);
+  --signal: oklch(0.58 0.2 41);
+  --signal-soft: oklch(0.58 0.2 41 / 12%);
+  --ring: oklch(0.58 0.2 41 / 55%);
+  --sidebar-primary: var(--primary);
+  --sidebar-ring: var(--ring);
+  /* Ambient light behind the chrome only: cyan and warm amber, very low. */
+  --glow: oklch(0.7 0.2 42 / 7%);
+  --glow-2: oklch(0.78 0.14 215 / 8%);
+  /* Behind scanned images: strictly neutral, so colours are judged correctly. */
+  --viewport: oklch(0.9 0 0);
+  --viewport-grid: oklch(0 0 0 / 5%);
+  /* AI / detection overlays (polygons, angle badges). */
+  --detect: oklch(0.62 0.13 220);
+  --kind-document: oklch(0.55 0.15 255);
+  --kind-photo: oklch(0.62 0.17 32);
+  --kind-receipt: oklch(0.6 0.13 165);
+  --kind-card: oklch(0.62 0.14 300);
+  --kind-other: oklch(0.6 0.02 265);
+}
+
+.dark {
+  /* #FF6200 */
+  --primary: oklch(0.68 0.21 42);
+  --primary-foreground: oklch(0.2 0.04 45);
+  --signal: oklch(0.7 0.2 44);
+  --signal-soft: oklch(0.7 0.2 44 / 13%);
+  --ring: oklch(0.7 0.2 44 / 50%);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-ring: var(--ring);
+  --glow: oklch(0.68 0.21 42 / 5%);
+  --glow-2: oklch(0.8 0.15 215 / 6%);
+  /* #0E1013 */
+  --viewport: oklch(0.17 0.005 260);
+  --viewport-grid: oklch(1 0 0 / 3.5%);
+  --detect: oklch(0.82 0.14 215);
+  --kind-document: oklch(0.72 0.13 255);
+  --kind-photo: oklch(0.74 0.15 32);
+  --kind-receipt: oklch(0.76 0.12 165);
+  --kind-card: oklch(0.72 0.12 300);
+  --kind-other: oklch(0.62 0.02 265);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+body {
+  user-select: none;
+}
+input,
+textarea,
+[contenteditable] {
+  user-select: text;
+}
+button {
+  cursor: default;
+}
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+/* The app background: chrome colour with two faint ambient lights (never behind the scan). */
+.ambient {
+  background:
+    radial-gradient(56rem 36rem at 92% -12%, var(--glow), transparent 62%),
+    radial-gradient(48rem 34rem at -8% 108%, var(--glow-2), transparent 60%),
+    var(--sidebar);
+}
+
+/* The scan viewport: neutral, with a barely visible grid texture (real mm rulers come in Phase 3). */
+.viewport {
+  background-color: var(--viewport);
+  background-image:
+    linear-gradient(var(--viewport-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--viewport-grid) 1px, transparent 1px);
+  background-size: 40px 40px;
+}
+
+/* Panels on the chrome are frosted cards (sidebar, inspector). */
+.glass-card {
+  background: color-mix(in oklch, var(--card) var(--frost-chrome-alpha), transparent);
+  backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-saturate));
+  -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-saturate));
+  border: 1px solid var(--hairline);
+  border-radius: calc(var(--radius) * 1.4);
+  box-shadow:
+    0 1px 0 0 oklch(1 0 0 / 6%) inset,
+    0 12px 32px -20px oklch(0 0 0 / 40%);
+}
+
+/* ── Glass effects setting: full / reduced / opaque ───────────────────────────────────────── */
+html[data-glass="reduced"] {
+  --frost-chrome-alpha: 88%;
+  --frost-float-alpha: 96%;
+  --frost-blur: 10px;
+  --frost-saturate: 1.1;
+}
+html[data-glass="opaque"] .frost-chrome,
+html[data-glass="opaque"] .glass-card {
+  background: var(--card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+html[data-glass="opaque"] .frost-float {
+  background: var(--popover);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  html:not([data-glass="full"]) .frost-chrome,
+  html:not([data-glass="full"]) .glass-card {
+    background: var(--card);
+    backdrop-filter: none;
+  }
+  html:not([data-glass="full"]) .frost-float {
+    background: var(--popover);
+    backdrop-filter: none;
+  }
+}
+
+:root {
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}
+
+/* Native select / input styled as a field. */
+select.field {
+  appearance: none;
+  padding-right: 28px;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 9px center;
+}
+.field option {
+  background: var(--popover);
+  color: var(--popover-foreground);
+}
+.field {
+  height: 32px;
+  border-radius: var(--r-field);
+  border: 1px solid var(--hairline);
+  background: color-mix(in oklch, var(--background) 60%, transparent);
+  padding: 0 10px;
+  font-size: 12.5px;
+  color: var(--foreground);
+}
+.field:focus-visible {
+  outline: 3px solid var(--ring);
+  outline-offset: 0;
+}
+
+.seg-track > button:disabled {
+  opacity: 0.4;
+}
+
+/* Modal dialogs: nearly solid so nothing behind competes with the text. */
+.dialog-card {
+  background: var(--popover);
+  /* No own blur: WebKitGTK paints a nested backdrop-filter from the unfiltered page. */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.dialog-backdrop {
+  background: oklch(0 0 0 / 35%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+html[data-glass="opaque"] .dialog-backdrop {
+  backdrop-filter: none;
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+}
+.animate-dialog {
+  animation: dialog-in 0.22s var(--ease-out);
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.animate-fade {
+  animation: fade-in 0.2s var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-dialog,
+  .animate-fade {
+    animation: none;
+  }
+  button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Menus inside frosted chrome: WebKitGTK can't nest backdrop filters, so they go near-solid. */
+.frost-chrome .frost-float {
+  background: color-mix(in oklch, var(--popover) 97%, transparent);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}

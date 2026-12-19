@@ -1,0 +1,12 @@
+# Build output
+/target
+/dist
+node_modules
+src-tauri/gen/schemas
+
+# Local tooling
+.archify/
+.DS_Store
+*.log
+.env
+.env.*

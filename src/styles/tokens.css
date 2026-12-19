@@ -1,0 +1,215 @@
+/* House style tokens and recipes (shared design language). Scannix overrides live in index.css. */
+
+:root {
+    --font-heading: "Bricolage Grotesque Variable", var(--font-sans);
+    --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+    /* Motion */
+    --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --dur-fast: 150ms;
+    --dur-medium: 500ms;
+    --dur-rise: 550ms;
+    --stagger: 40ms;
+}
+
+/* Light: cool paper, ink text, deep green signal. */
+:root {
+    --background: oklch(0.972 0.007 265);
+    --foreground: oklch(0.2 0.03 268);
+    --card: oklch(0.995 0.003 265);
+    --card-foreground: oklch(0.2 0.03 268);
+    --popover: oklch(0.995 0.003 265);
+    --popover-foreground: oklch(0.2 0.03 268);
+    --primary: oklch(0.5 0.15 142);
+    --primary-foreground: oklch(0.99 0.01 140);
+    --secondary: oklch(0.94 0.01 265);
+    --secondary-foreground: oklch(0.25 0.03 268);
+    --muted: oklch(0.945 0.01 265);
+    --muted-foreground: oklch(0.5 0.03 268);
+    --accent: oklch(0.93 0.015 265);
+    --accent-foreground: oklch(0.22 0.03 268);
+    --destructive: oklch(0.56 0.22 25);
+    --border: oklch(0.2 0.03 268 / 10%);
+    --input: oklch(0.2 0.03 268 / 14%);
+    --ring: oklch(0.5 0.15 142 / 55%);
+    --signal: oklch(0.55 0.17 140);
+    --signal-soft: oklch(0.55 0.17 140 / 12%);
+    --chart-1: oklch(0.55 0.17 140);
+    --chart-2: oklch(0.6 0.13 250);
+    --chart-3: oklch(0.65 0.15 30);
+    --chart-4: oklch(0.62 0.14 300);
+    --chart-5: oklch(0.7 0.13 75);
+    --radius: 0.7rem;
+    --sidebar: oklch(0.95 0.009 265);
+    --sidebar-foreground: oklch(0.25 0.03 268);
+    --sidebar-primary: oklch(0.5 0.15 142);
+    --sidebar-primary-foreground: oklch(0.99 0 0);
+    --sidebar-accent: oklch(0.2 0.03 268 / 6%);
+    --sidebar-accent-foreground: oklch(0.2 0.03 268);
+    --sidebar-border: oklch(0.2 0.03 268 / 8%);
+    --sidebar-ring: oklch(0.5 0.15 142 / 55%);
+    --glow: oklch(0.55 0.17 140 / 10%);
+    --glow-2: oklch(0.6 0.13 250 / 9%);
+}
+
+/* Dark: deep ink with a chartreuse signal. */
+.dark {
+    --background: oklch(0.16 0.018 268);
+    --foreground: oklch(0.955 0.008 265);
+    --card: oklch(0.2 0.02 268);
+    --card-foreground: oklch(0.955 0.008 265);
+    --popover: oklch(0.215 0.022 268);
+    --popover-foreground: oklch(0.955 0.008 265);
+    --primary: oklch(0.89 0.19 124);
+    --primary-foreground: oklch(0.21 0.05 130);
+    --secondary: oklch(0.26 0.022 268);
+    --secondary-foreground: oklch(0.955 0.008 265);
+    --muted: oklch(0.245 0.02 268);
+    --muted-foreground: oklch(0.7 0.025 265);
+    --accent: oklch(0.27 0.025 268);
+    --accent-foreground: oklch(0.955 0.008 265);
+    --destructive: oklch(0.7 0.19 22);
+    --border: oklch(1 0 0 / 8%);
+    --input: oklch(1 0 0 / 12%);
+    --ring: oklch(0.89 0.19 124 / 50%);
+    --signal: oklch(0.89 0.19 124);
+    --signal-soft: oklch(0.89 0.19 124 / 12%);
+    --chart-1: oklch(0.89 0.19 124);
+    --chart-2: oklch(0.72 0.13 250);
+    --chart-3: oklch(0.74 0.15 30);
+    --chart-4: oklch(0.7 0.15 300);
+    --chart-5: oklch(0.8 0.13 75);
+    --sidebar: oklch(0.135 0.017 268);
+    --sidebar-foreground: oklch(0.9 0.01 265);
+    --sidebar-primary: oklch(0.89 0.19 124);
+    --sidebar-primary-foreground: oklch(0.21 0.05 130);
+    --sidebar-accent: oklch(1 0 0 / 6%);
+    --sidebar-accent-foreground: oklch(0.97 0.01 265);
+    --sidebar-border: oklch(1 0 0 / 6%);
+    --sidebar-ring: oklch(0.89 0.19 124 / 50%);
+    --glow: oklch(0.89 0.19 124 / 7%);
+    --glow-2: oklch(0.65 0.15 260 / 10%);
+}
+
+
+/* ── Base ─────────────────────────────────────────────────────────── */
+html { font-family: var(--font-sans); }
+body {
+    background: var(--background);
+    color: var(--foreground);
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: "ss01", "cv11";
+}
+h1, h2, h3 { font-family: var(--font-heading); letter-spacing: -0.015em; }
+::selection { background: var(--signal-soft); }
+* {
+    border-color: var(--border);
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--foreground) 18%, transparent) transparent;
+}
+:focus-visible { outline: 3px solid var(--ring); outline-offset: 1px; }
+
+/* ── Surfaces ─────────────────────────────────────────────────────── */
+/* Main canvas: two soft light sources and a whisper of grain. */
+.canvas {
+    background:
+        radial-gradient(60rem 40rem at 85% -10%, var(--glow), transparent 60%),
+        radial-gradient(50rem 36rem at -10% 110%, var(--glow-2), transparent 60%),
+        var(--background);
+    position: relative;
+    isolation: isolate;
+}
+.canvas::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.05;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+    mix-blend-mode: overlay;
+}
+
+/* Panels: slightly translucent so the canvas light shows through. */
+.panel {
+    background: linear-gradient(180deg, color-mix(in oklch, var(--card) 92%, transparent), color-mix(in oklch, var(--card) 78%, transparent));
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) * 1.8);
+    box-shadow:
+        0 1px 0 0 oklch(1 0 0 / 4%) inset,
+        0 12px 32px -18px oklch(0 0 0 / 35%);
+}
+
+/* Blurred signal light inside a hero or stat panel (position absolutely, top-right). */
+.glow-blob {
+    position: absolute;
+    width: 18rem;
+    height: 18rem;
+    top: -6rem;
+    right: -6rem;
+    border-radius: 999px;
+    background: var(--signal);
+    opacity: 0.08;
+    filter: blur(64px);
+    pointer-events: none;
+}
+
+.eyebrow {
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+}
+
+/* Category dot with a halo: style="--c: var(--kind-image)". */
+.kind-dot {
+    display: inline-block;
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 999px;
+    background: var(--c, var(--kind-other));
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--c, var(--kind-other)) 18%, transparent);
+    flex-shrink: 0;
+}
+
+/* Icon tile tinted by a category or the signal: style="--c: …". */
+.icon-tile {
+    display: grid;
+    place-items: center;
+    border-radius: 0.75rem;
+    color: var(--c, var(--muted-foreground));
+    background: color-mix(in oklch, var(--c, var(--foreground)) 14%, transparent);
+}
+
+/* Primary call to action glow. */
+.cta-glow { box-shadow: 0 8px 24px -10px var(--signal); }
+
+/* Clickable card lift. */
+.lift { transition: transform var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out); }
+.lift:hover { transform: translateY(-1px); box-shadow: 0 14px 30px -18px oklch(0 0 0 / 45%); border-color: color-mix(in oklch, var(--signal) 40%, var(--border)); }
+
+/* ── Motion ───────────────────────────────────────────────────────── */
+.animate-rise { animation: rise var(--dur-rise) var(--ease-out) both; }   /* + style="animation-delay: calc(var(--i) * var(--stagger))" */
+.animate-sweep { animation: sweep 2.4s linear infinite; }                 /* indeterminate ring */
+.animate-shimmer { animation: shimmer 3.2s ease-in-out infinite; }        /* sheen across a bar */
+.animate-flow { animation: flow 1s linear infinite; }                     /* dashed SVG stroke */
+.animate-blip { animation: blip 0.9s ease-out both; }                     /* item popping into a mosaic */
+.animate-breathe { animation: breathe 2.6s ease-in-out infinite; }        /* waiting, AI pending */
+
+@keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes sweep { to { transform: rotate(360deg); } }
+@keyframes shimmer { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@keyframes flow { to { stroke-dashoffset: -16; } }
+@keyframes blip {
+    0% { transform: scale(0.2); opacity: 0; filter: brightness(1.8); }
+    60% { transform: scale(1.15); opacity: 1; }
+    100% { transform: scale(1); filter: none; }
+}
+@keyframes breathe { 0%, 100% { opacity: 0.55; } 50% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-rise, .animate-sweep, .animate-shimmer, .animate-flow, .animate-blip, .animate-breathe { animation: none; }
+    .lift, .lift:hover { transition: none; transform: none; }
+}

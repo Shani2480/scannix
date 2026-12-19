@@ -1,0 +1,29 @@
+[package]
+name = "scannix-core"
+description = "Platform-neutral scanner, session, grouping and imaging core of Scannix"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+default = []
+# Derive specta::Type on the domain model so the Tauri shell can generate TypeScript bindings.
+specta = ["dep:specta"]
+
+[dependencies]
+async-trait.workspace = true
+chrono.workspace = true
+image.workspace = true
+imageproc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+specta = { workspace = true, optional = true }
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

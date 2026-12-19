@@ -1,0 +1,152 @@
+/* Frosted chrome, menus, controls and settings (house recipes). Load after tokens.css. */
+
+:root {
+  /* Frost strength. Chrome = bars around the content; float = menus, popovers, hints. */
+  --frost-chrome-alpha: 64%;   /* 62–74 % of the surface colour shows */
+  --frost-float-alpha: 86%;
+  --frost-blur: 24px;          /* 22–28 px */
+  --frost-saturate: 1.35;      /* keeps colours behind the glass alive instead of grey */
+  /* Squarer than the panel radius: controls and menus feel precise. */
+  --r-control: 6px;            /* menu items, buttons inside menus, tabs (top corners) */
+  --r-field: 8px;              /* inputs, capsules, segmented tracks, nav items */
+  --r-float: 10px;             /* menus, popovers, settings cards */
+  --hairline: color-mix(in oklch, var(--foreground) 9%, transparent);
+  --float-shadow: 0 22px 50px -14px oklch(0 0 0 / 45%), 0 2px 6px -2px oklch(0 0 0 / 30%);
+}
+
+/* ── Surfaces ──────────────────────────────────────────────────────────── */
+/* Bars around the content (title bar, toolbar, sidebar). */
+.frost-chrome {
+  background: color-mix(in oklch, var(--card) var(--frost-chrome-alpha), transparent);
+  backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-saturate));
+  -webkit-backdrop-filter: blur(var(--frost-blur)) saturate(var(--frost-saturate));
+}
+/* Menus, popovers, the quick panel: one card for all of them. */
+.frost-float {
+  background: color-mix(in oklch, var(--popover) var(--frost-float-alpha), transparent);
+  backdrop-filter: blur(22px) saturate(1.4);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-float);
+  box-shadow: var(--float-shadow);
+}
+/* No backdrop-filter support: fall back to solid, never to unreadable see-through. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .frost-chrome { background: var(--card); }
+  .frost-float { background: var(--popover); }
+}
+
+/* ── Tabs joined to the bar below (browser-style tab rows, document tabs) ── */
+.tab-row { display: flex; align-items: end; gap: 2px; height: 36px; padding-inline: 8px; }
+.tab {
+  display: flex; align-items: center; gap: 8px; height: 32px; width: 200px; padding: 0 8px 0 12px;
+  border-radius: var(--r-control) var(--r-control) 0 0; color: var(--muted-foreground);
+  transition: background-color var(--dur-fast), color var(--dur-fast);
+}
+.tab:hover:not([aria-selected="true"]) { background: color-mix(in oklch, var(--card) 55%, transparent); color: var(--foreground); }
+/* Selected tab = exactly the bar's colour, no gap, no outline, a 2 px signal line on top. */
+.tab[aria-selected="true"] { background: color-mix(in oklch, var(--card) var(--frost-chrome-alpha), transparent); color: var(--foreground); box-shadow: inset 0 2px 0 var(--signal); }
+
+/* ── Capsule: related icon buttons in one pill (back | forward | reload) ── */
+.capsule { display: inline-flex; align-items: center; height: 32px; border-radius: var(--r-field); border: 1px solid var(--hairline); background: color-mix(in oklch, var(--background) 40%, transparent); }
+.capsule > .icon-btn { width: 32px; height: 30px; }
+.capsule > .divider { width: 1px; height: 14px; background: var(--hairline); }
+.icon-btn { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-control); color: var(--muted-foreground); transition: background-color var(--dur-fast), color var(--dur-fast); }
+.icon-btn:hover { background: var(--signal-soft); color: var(--foreground); }
+
+/* ── Menus (main menu, right-click, dropdowns, quick panel) ─────────────── */
+/* <div class="menu frost-float" role="menu"> … </div> */
+.menu { min-width: 248px; padding: 6px; transform-origin: top right; animation: menu-in .16s var(--ease-out); }
+@keyframes menu-in { from { opacity: 0; transform: scale(.97) translateY(-4px); } }
+.menu-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 30px; padding: 0 8px; border-radius: var(--r-control); color: var(--foreground); text-align: left; }
+.menu-item svg { width: 16px; height: 16px; color: var(--muted-foreground); flex: none; }
+.menu-item:hover, .menu-item:focus-visible { background: var(--signal-soft); outline: none; }
+.menu-item:hover svg { color: var(--signal); }
+.menu-item .kbd { margin-left: auto; font: 11px var(--font-mono); color: var(--muted-foreground); }      /* "Ctrl S" */
+.menu-item .tag { margin-left: auto; font: 500 10px var(--font-mono); color: var(--signal); background: var(--signal-soft); padding: 1px 6px; border-radius: 4px; } /* "NEW", "ON DEVICE" */
+.menu-label { font: 500 10.5px var(--font-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--muted-foreground); padding: 6px 8px 3px; }
+.menu-sep { height: 1px; background: var(--hairline); margin: 5px 4px; }
+/* Top row of big actions (New tab / Window / Private / Downloads), icon above label. */
+.menu-quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 2px 0 4px; }
+.menu-quick > button { display: grid; justify-items: center; gap: 4px; padding: 8px 2px; border-radius: 7px; color: var(--muted-foreground); font-size: 11px; }
+.menu-quick > button:hover { background: var(--signal-soft); color: var(--foreground); }
+/* Inline stepper inside a menu row (Zoom − 100% +). */
+.mini-stepper { display: inline-flex; margin-left: auto; padding: 2px; gap: 2px; border-radius: 7px; background: color-mix(in oklch, var(--background) 55%, transparent); }
+.mini-stepper > button { width: 28px; height: 24px; border-radius: 5px; display: grid; place-items: center; color: var(--muted-foreground); font: 500 12px var(--font-mono); }
+.mini-stepper > span { min-width: 44px; display: grid; place-items: center; font: 500 12px var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* ── Controls ──────────────────────────────────────────────────────────── */
+/* Segmented track: 2–4 exclusive choices. Selected segment is a raised card. */
+.seg-track { display: flex; padding: 3px; gap: 2px; border-radius: 9px; background: color-mix(in oklch, var(--background) 60%, transparent); }
+.seg-track > button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; height: 32px; border-radius: 7px; color: var(--muted-foreground); font-size: 12.5px; transition: background-color .2s, color .2s; }
+.seg-track > button[aria-pressed="true"] { background: var(--popover); color: var(--foreground); box-shadow: 0 1px 0 var(--hairline), 0 4px 10px -6px oklch(0 0 0 / 40%); }
+.seg-track > button[aria-pressed="true"] svg { color: var(--signal); }
+
+/* Glowing switch: on = signal fill with a soft glow of the same colour. */
+.switch-glow { position: relative; width: 42px; height: 24px; border-radius: 999px; border: 0; padding: 0; flex: none; cursor: pointer; background: color-mix(in oklch, var(--foreground) 16%, transparent); transition: background-color .2s, box-shadow .2s; }
+.switch-glow::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: white; box-shadow: 0 1px 3px oklch(0 0 0 / 35%); transition: transform .22s var(--ease-out); }
+.switch-glow[aria-checked="true"] { background: var(--signal); box-shadow: 0 0 14px -2px var(--signal); }
+.switch-glow[aria-checked="true"]::after { transform: translateX(18px); }
+
+/* Slider with stop ticks and a value readout in mono. Pair with <input type="range"> underneath for a11y. */
+.slider { display: flex; align-items: center; gap: 12px; }
+.slider .rail { position: relative; flex: 1; height: 6px; border-radius: 3px; background: color-mix(in oklch, var(--foreground) 12%, transparent); }
+.slider .fill { position: absolute; inset: 0 auto 0 0; width: var(--v, 40%); border-radius: 3px; background: var(--signal); }
+.slider .knob { position: absolute; left: var(--v, 40%); top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: white; box-shadow: 0 1px 4px oklch(0 0 0 / 40%); }
+.slider .tick { position: absolute; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: var(--muted-foreground); }
+.slider output { font: 500 12px var(--font-mono); min-width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Look / theme picker: each choice shows a tiny window drawn in its own colours. */
+.look-pick { display: grid; gap: 8px; padding: 8px; border-radius: 9px; border: 1px solid var(--hairline); text-align: left; font-size: 12.5px; color: var(--muted-foreground); }
+.look-pick .mini-win { height: 54px; border-radius: var(--r-control); overflow: hidden; display: grid; grid-template-rows: 12px 10px 1fr; border: 1px solid oklch(.5 0 0 / 20%); }
+.look-pick[aria-pressed="true"] { border-color: var(--signal); color: var(--foreground); box-shadow: 0 0 0 3px var(--signal-soft); }
+
+/* Action tile inside a quick panel: icon in signal, title, one muted line. */
+.action-tile { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: var(--r-field); border: 1px solid var(--hairline); text-align: left; font-size: 12.5px; }
+.action-tile svg { color: var(--signal); }
+.action-tile small { display: block; color: var(--muted-foreground); font-size: 10.5px; }
+.action-tile:hover { border-color: color-mix(in oklch, var(--signal) 45%, transparent); background: var(--signal-soft); }
+
+/* Big number + sparkline row at the top of a quick panel ("23 trackers blocked"). */
+.stat-strip { display: flex; align-items: end; gap: 10px; padding: 12px 12px 10px; border-radius: 9px; background: color-mix(in oklch, var(--background) 55%, transparent); }
+.stat-strip .n { font: 600 38px/1 var(--font-heading); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.stat-strip .l { color: var(--muted-foreground); font-size: 12px; line-height: 1.3; padding-bottom: 3px; }
+.stat-strip .spark { margin-left: auto; width: 74px; height: 28px; } /* path stroke signal 1.6, area fill signal-soft */
+
+/* Feature hint ("New: …"): solid signal bubble with an arrow, one at a time, tap dismisses. */
+.feature-hint { position: absolute; z-index: 15; width: 232px; padding: 10px 12px 11px; border-radius: 9px; background: var(--signal); color: var(--primary-foreground); box-shadow: 0 14px 34px -12px oklch(0 0 0 / 45%); font-size: 12.5px; line-height: 1.4; text-align: left; }
+.feature-hint b { display: block; font-weight: 600; }
+.feature-hint::before { content: ""; position: absolute; top: -5px; right: 22px; width: 10px; height: 10px; background: inherit; transform: rotate(45deg); border-radius: 2px; }
+
+/* ── Settings screen ───────────────────────────────────────────────────── */
+/* <div class="settings"><aside class="settings-nav">…</aside><section class="settings-main">…</section></div> */
+.settings { display: grid; grid-template-columns: 236px 1fr; min-height: 100%; }
+.settings-nav { padding: 18px 12px; display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--hairline); background: color-mix(in oklch, var(--card) 60%, var(--background)); }
+.settings-search { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: var(--r-field); background: color-mix(in oklch, var(--background) 60%, transparent); color: var(--muted-foreground); margin-bottom: 10px; }
+.settings-item { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border-radius: var(--r-field); color: var(--muted-foreground); width: 100%; text-align: left; }
+.settings-item:hover { background: var(--signal-soft); color: var(--foreground); }
+/* Current section = a raised card (not a coloured fill), icon in signal. */
+.settings-item[aria-current="page"] { background: var(--card); color: var(--foreground); box-shadow: 0 0 0 1px var(--hairline), 0 6px 16px -10px oklch(0 0 0 / 45%); }
+.settings-item[aria-current="page"] svg { color: var(--signal); }
+.settings-item .count { margin-left: auto; font: 11px var(--font-mono); color: var(--muted-foreground); }
+.settings-notice { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: var(--r-field); font-size: 11.5px; color: var(--muted-foreground); border: 1px dashed var(--hairline); }
+.settings-main { padding: 26px 36px; display: grid; gap: 14px; align-content: start; }
+.settings-main > header h2 { font: 600 26px/1.1 var(--font-heading); letter-spacing: -.02em; margin: 0; }
+.settings-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 760px) {
+  .settings { grid-template-columns: 1fr; }
+  .settings-nav { flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--hairline); }
+  .settings-grid { grid-template-columns: 1fr; }
+}
+.settings-card { background: var(--card); border: 1px solid var(--hairline); border-radius: var(--r-float); padding: 14px 16px; display: grid; gap: 10px; align-content: start; }
+.settings-card.wide { grid-column: 1 / -1; }
+.settings-card h4 { margin: 0; font: 600 14px var(--font-heading); display: flex; align-items: center; gap: 8px; }
+.settings-card p { margin: 0; color: var(--muted-foreground); font-size: 12.5px; }
+.setting-row { display: flex; align-items: center; gap: 12px; }
+.setting-row > .text { flex: 1; }
+.setting-row small { display: block; color: var(--muted-foreground); font-size: 11.5px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .menu { animation: none; }
+  .switch-glow, .switch-glow::after, .seg-track > button { transition: none; }
+}

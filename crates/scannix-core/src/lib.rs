@@ -1,0 +1,15 @@
+//! Scannix core: platform-neutral scanning, session, grouping and imaging logic.
+//!
+//! The Tauri shell (and later the Android host) only wires these pieces to a UI. Hardware access
+//! lives behind the traits in [`backend`]; adding a platform means adding one adapter there.
+
+pub mod backend;
+pub mod duplex;
+pub mod error;
+pub mod grouping;
+pub mod imaging;
+pub mod model;
+pub mod scan;
+pub mod session;
+
+pub use error::{Error, Result};
