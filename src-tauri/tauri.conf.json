@@ -30,7 +30,7 @@
       "deb",
       "rpm"
     ],
-    "category": "Graphics",
+    "category": "GraphicsAndDesign",
     "shortDescription": "Fast, local-first image and document scanning",
     "license": "GPL-3.0-or-later",
     "icon": [
@@ -39,7 +39,30 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true,
+    "publisher": "Shani",
+    "copyright": "\u00a9 2026 Shani \u00b7 GPL-3.0-or-later",
+    "homepage": "https://github.com/Shani2480/scannix",
+    "longDescription": "Scannix scans from network (AirScan / eSCL) and USB scanners, sets blank pages aside, sorts pages into documents, straightens and splits photos, reads text with Tesseract, and exports PDF, TIFF, PNG, JPEG and WebP. Everything happens on your computer.",
+    "linux": {
+      "deb": {
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libgtk-3-0"
+        ],
+        "section": "graphics"
+      },
+      "rpm": {
+        "depends": [
+          "webkit2gtk4.1",
+          "gtk3"
+        ]
+      },
+      "appimage": {
+        "bundleMediaFramework": false
+      }
+    }
   },
   "plugins": {
     "updater": {

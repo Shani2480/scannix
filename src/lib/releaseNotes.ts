@@ -7,6 +7,19 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.5.0",
+    date: "2026-12-19",
+    notes: [
+      "Export (Ctrl E): PDF, TIFF, PNG, JPEG or WebP, one file per document, everything in one file, or a file per page. Your edits are applied at full resolution.",
+      "PDFs can be small (standard), exact (lossless) or pure black and white like a fax, on A4, Letter, A5 or the scan's own size.",
+      "Searchable PDFs: with Tesseract installed, the text on each page can be searched and copied in any PDF reader.",
+      "A bookmark per document when everything goes into one PDF.",
+      "File names from a pattern such as {group}_{YYYY-MM-DD}, with a preview. Existing files are never overwritten.",
+      "Ctrl Shift E exports again to the same folder with the same settings.",
+      "Packages for Linux: AppImage (updates itself), .deb, .rpm, plus an Arch PKGBUILD and a Flatpak recipe.",
+    ],
+  },
+  {
     version: "0.4.0",
     date: "2026-12-19",
     notes: [

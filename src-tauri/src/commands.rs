@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use scannix_core::Error;
 use scannix_core::history::HistoryState;
+use scannix_core::export::{self, ExportEvent, ExportRequest, ExportSummary};
 use scannix_core::imaging::{self, ocr::OcrSupport};
 use scannix_core::model::{
-    DetectedRegion, DuplexMode, GroupId, PageDocument, PageEdits, PageId, PageOrigin, PresetId, ScanSettings, ScannerCapabilities,
+    DetectedRegion, DuplexMode, ExportFormat, ExportOptions, GroupId, PageDocument, PageEdits, PageId, PageOrigin, PresetId, ScanSettings, ScannerCapabilities,
     ScannerInfo, ScannerStatus, WorkflowPreset,
 };
 use scannix_core::settings::AppSettings;
@@ -583,4 +584,55 @@ pub async fn auto_orient(state: State<'_, AppState>, pages: Vec<PageId>) -> CmdR
         }
     }
     edit(&state, Some("Turn upright"), |s| turns.into_iter().try_for_each(|(p, t)| s.rotate_page(p, t))).await
+}
+
+// ── Export (Phase 5) ────────────────────────────────────────────────────────────────────────────
+
+/// Where exports go when no folder was chosen yet: the user's Documents folder.
+#[tauri::command]
+pub fn default_export_folder(app: tauri::AppHandle) -> Option<String> {
+    use tauri::Manager;
+    app.path().document_dir().or_else(|_| app.path().home_dir()).ok().map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Preview of the file names an export would write (first few), for the dialog.
+#[tauri::command]
+pub async fn export_plan(state: State<'_, AppState>, groups: Vec<GroupId>, options: ExportOptions) -> CmdResult<Vec<String>> {
+    let s = state.ctx.session.lock().await;
+    let ext = match options.format {
+        ExportFormat::Pdf => "pdf",
+        ExportFormat::Png => "png",
+        ExportFormat::Jpeg => "jpg",
+        ExportFormat::Webp => "webp",
+        ExportFormat::Tiff => "tif",
+    };
+    Ok(export::plan(&s, &groups, &options).into_iter().map(|f| format!("{}.{ext}", f.stem)).collect())
+}
+
+/// Write the export. Progress arrives on `channel`; `cancel_export` stops it between pages.
+#[tauri::command]
+pub async fn start_export(state: State<'_, AppState>, request: ExportRequest, channel: Channel<ExportEvent>) -> CmdResult<ExportSummary> {
+    let token = {
+        let mut job = state.export.lock().unwrap();
+        if job.is_some() {
+            return Err("An export is already running.".into());
+        }
+        let t = tokio_util::sync::CancellationToken::new();
+        *job = Some(t.clone());
+        t
+    };
+    let session = state.ctx.session.lock().await.clone();
+    let store = state.ctx.store.clone();
+    let result = tokio::task::spawn_blocking(move || export::run(&store, &session, &request, &token, &|e| { let _ = channel.send(e); }))
+        .await
+        .map_err(|e| e.to_string());
+    *state.export.lock().unwrap() = None;
+    result?.map_err(msg)
+}
+
+#[tauri::command]
+pub fn cancel_export(state: State<'_, AppState>) {
+    if let Some(t) = state.export.lock().unwrap().as_ref() {
+        t.cancel();
+    }
 }

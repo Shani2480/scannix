@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Scannix
+GenericName=Scanner
+Comment=Fast, local-first image and document scanning
+Exec=scannix
+Icon=io.github.shani2480.scannix
+Terminal=false
+Categories=Graphics;Scanning;
+Keywords=scan;scanner;pdf;document;photo;ocr;
+StartupWMClass=scannix

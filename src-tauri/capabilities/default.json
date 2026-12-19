@@ -16,6 +16,8 @@
           "url": "https://github.com/Shani2480/scannix/*"
         }
       ]
-    }
+    },
+    "dialog:allow-open",
+    "opener:allow-reveal-item-in-dir"
   ]
 }

@@ -1,0 +1,37 @@
+# Flatpak built from the release .deb (Tauri apps can't build offline inside flatpak-builder
+# without vendoring every crate and npm package; repackaging the signed release is simpler).
+# Build: flatpak-builder --user --install build packaging/flatpak/io.github.shani2480.scannix.yml
+#
+# Sandbox: network scanners (AirScan / eSCL) and USB scanners shared by the host's ipp-usb work.
+# SANE drivers on the host are not visible inside the sandbox; use the AppImage, .deb or .rpm
+# for SANE-only scanners.
+id: io.github.shani2480.scannix
+runtime: org.gnome.Platform
+runtime-version: "48"
+sdk: org.gnome.Sdk
+command: scannix
+finish-args:
+  - --share=ipc
+  - --share=network          # eSCL scanners, mDNS answers, update check
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.Avahi  # finding network scanners
+  - --filesystem=xdg-documents       # default export folder; other folders via the file chooser portal
+modules:
+  - name: scannix
+    buildsystem: simple
+    sources:
+      - type: file
+        dest-filename: scannix.deb
+        url: https://github.com/Shani2480/scannix/releases/download/v0.5.0/Scannix_0.5.0_amd64.deb
+        sha256: 0000000000000000000000000000000000000000000000000000000000000000 # set per release
+      - type: dir
+        path: ../linux
+    build-commands:
+      - ar -x scannix.deb
+      - tar -xf data.tar.gz
+      - install -Dm755 usr/bin/scannix /app/bin/scannix
+      - install -Dm644 io.github.shani2480.scannix.desktop /app/share/applications/io.github.shani2480.scannix.desktop
+      - install -Dm644 io.github.shani2480.scannix.metainfo.xml /app/share/metainfo/io.github.shani2480.scannix.metainfo.xml
+      - install -Dm644 usr/share/icons/hicolor/128x128/apps/scannix.png /app/share/icons/hicolor/128x128/apps/io.github.shani2480.scannix.png

@@ -426,7 +426,7 @@ model! {
         pub format: ExportFormat,
         pub mode: ExportMode,
         pub pdf: PdfOptions,
-        /// JPEG / lossy WebP quality, 1–100.
+        /// JPEG quality, 1–100 (WebP is written lossless).
         pub quality: u8,
         /// e.g. `{group}_{YYYY-MM-DD}`.
         pub filename_template: String,

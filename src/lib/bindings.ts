@@ -80,6 +80,13 @@ export const commands = {
 	recogniseText: (pages: string[], languages: string, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("recognise_text", { pages, languages }, options),
 	/** Turn pages so their text is upright (needs Tesseract's orientation model). */
 	autoOrient: (pages: string[], options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("auto_orient", { pages }, options),
+	/** Where exports go when no folder was chosen yet: the user's Documents folder. */
+	defaultExportFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("default_export_folder", undefined, options),
+	/** Preview of the file names an export would write (first few), for the dialog. */
+	exportPlan: (groups: string[], options: ExportOptions, _options?: InvokeOptions) => __TAURI_INVOKE<string[]>("export_plan", { groups, options }, _options),
+	/** Write the export. Progress arrives on `channel`; `cancel_export` stops it between pages. */
+	startExport: (request: ExportRequest, channel: Channel<ExportEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ExportSummary>("start_export", { request, channel }, options),
+	cancelExport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_export", undefined, options),
 };
 
 /** Built-in Tauri events */
@@ -230,6 +237,9 @@ export type EditResult = {
 	history: HistoryState,
 };
 
+/**  Progress of an export. */
+export type ExportEvent = { event: "started"; files: number; pages: number } | { event: "pageDone"; done: number } | { event: "fileWritten"; path: string };
+
 export type ExportFormat = "pdf" | "png" | "jpeg" | "webp" | "tiff";
 
 export type ExportMode = 
@@ -244,10 +254,30 @@ export type ExportOptions = {
 	format: ExportFormat,
 	mode: ExportMode,
 	pdf: PdfOptions,
-	/**  JPEG / lossy WebP quality, 1–100. */
+	/**  JPEG quality, 1–100 (WebP is written lossless). */
 	quality: number,
 	/**  e.g. `{group}_{YYYY-MM-DD}`. */
 	filenameTemplate: string,
+};
+
+/**  What to export and where. */
+export type ExportRequest = {
+	/**  Documents to export, in session order; empty = all with pages. */
+	groups: string[],
+	options: ExportOptions,
+	/**  Destination folder (absolute). */
+	folder: string,
+	/**  Tesseract language for a PDF text layer. */
+	ocrLanguage?: string | null,
+};
+
+/**  The files written. */
+export type ExportSummary = {
+	files: string[],
+	pages: number,
+	folder: string,
+	/**  The export was stopped; `files` holds what was finished. */
+	cancelled: boolean,
 };
 
 /**  Why a scan stopped early, so the UI can show the matching fix. */

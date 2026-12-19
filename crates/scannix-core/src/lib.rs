@@ -7,6 +7,7 @@ pub mod backend;
 pub mod config;
 pub mod duplex;
 pub mod error;
+pub mod export;
 pub mod grouping;
 pub mod history;
 pub mod imaging;

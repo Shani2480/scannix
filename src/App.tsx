@@ -11,6 +11,7 @@ import { PageCanvas } from "@/components/PageCanvas";
 import { SettingsDialog } from "@/components/SettingsDialog";
 import { SetupDialog } from "@/components/SetupDialog";
 import { WhatsNewDialog } from "@/components/WhatsNewDialog";
+import { ExportDialog } from "@/components/ExportDialog";
 
 /** Applies theme and glass level to <html>. */
 function useAppearance() {
@@ -45,7 +46,7 @@ function useShortcuts() {
     const onKey = (e: KeyboardEvent) => {
       const s = useApp.getState();
       const mod = e.ctrlKey || e.metaKey;
-      const dialog = s.awaitingFlip !== null || s.addScannerOpen || s.setupOpen || !!s.whatsNewSince;
+      const dialog = s.awaitingFlip !== null || s.addScannerOpen || s.setupOpen || !!s.whatsNewSince || s.exportOpen;
       if (mod && e.key === "," && !s.setupOpen) {
         e.preventDefault();
         if (s.settingsSection) s.closeSettings();
@@ -75,6 +76,10 @@ function useShortcuts() {
       } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
         e.preventDefault();
         void s.scan();
+      } else if (mod && key === "e") {
+        e.preventDefault();
+        if (e.shiftKey) void s.quickExport();
+        else s.setExportOpen(true);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "g") {
         e.preventDefault();
         void s.edit(() => commands.createGroup(null));
@@ -120,6 +125,7 @@ export default function App() {
       <SetupDialog />
       <SettingsDialog />
       <WhatsNewDialog />
+      <ExportDialog />
       <AddScannerDialog />
       <Toaster position="bottom-right" richColors closeButton theme={theme} offset={{ bottom: 76, right: 16 }} />
     </div>

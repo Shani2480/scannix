@@ -4,7 +4,7 @@ members = ["crates/scannix-core", "src-tauri"]
 
 [workspace.package]
 # Keep in step with package.json (the single source of the app version); a test checks it.
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 authors = ["Shani"]
@@ -15,7 +15,7 @@ scannix-core = { path = "crates/scannix-core" }
 async-trait = "0.1"
 chrono = { version = "0.4", features = ["serde"] }
 directories = "6"
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "tiff"] }
 imageproc = { version = "0.27", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

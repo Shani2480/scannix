@@ -111,15 +111,21 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 
 ## Phase 5: export and packaging
 
-- ⬜ PDF (per group / merged with bookmarks / per page; JPEG, Flate, CCITT), PNG, JPEG, WebP, TIFF
-- ⬜ Filename templates, Quick export to last folder
-- ⬜ Packaging: AppImage, .deb, .rpm, Arch PKGBUILD, Flatpak; `security-audit` before release
+- ✅ PDF (per document / merged with bookmarks / per page; JPEG, Flate, CCITT G4; invisible OCR text layer), checked with poppler
+- ✅ Multi-page TIFF (Deflate, with dpi), PNG, JPEG, WebP (lossless); edits applied at full resolution
+- ✅ Filename templates with preview, never overwrites (adds " (2)"), Quick export (Ctrl Shift E); v0.5.0
+- ✅ Packaging: AppImage, .deb, .rpm built and signed locally; Arch PKGBUILD, Flatpak manifest, AppStream metainfo, release workflow
+- ⬜ `security-audit` + privacy check, then create the GitHub repo and publish the first release (when you say so)
+- ⬜ Mobile and tablet layouts; Windows / macOS backends (WIA, ImageCapture)
 
 ## Known limits
 
 - Tested against SANE's test driver and a fake eSCL scanner; not yet on real hardware.
 - The SANE backend serialises calls through one lock; two SANE scanners can't scan at the same time.
-- Export isn't built yet. Edits show at view size (2400 px); export will apply them to the full scan.
+- Edits show at view size (2400 px) in the app; export applies them to the full scan.
+- The PDF text layer uses the standard Helvetica font: letters outside Latin-1 become "?" in copied text.
+- WebP is written lossless (the image library has no lossy WebP encoder).
+- The Flatpak can't see SANE drivers on the host; its .deb source hash must be set per release.
 - Sliders save 0.3 s after you stop; tone changes appear once the page re-renders (tilt previews live).
 - Item finding needs some space between items and a lid that differs from them.
 - WebKitGTK can't nest `backdrop-filter`: dialogs and menus inside frosted bars are drawn solid.

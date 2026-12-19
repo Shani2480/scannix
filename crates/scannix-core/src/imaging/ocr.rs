@@ -72,6 +72,40 @@ pub fn recognise(img: &DynamicImage, langs: &str) -> Result<String> {
     Ok(out.trim().to_string())
 }
 
+/// One recognised word and its box, in pixels of the image it was read from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Word {
+    pub text: String,
+    pub left: u32,
+    pub top: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Words and where they are, for a searchable text layer.
+pub fn words(img: &DynamicImage, langs: &str) -> Result<Vec<Word>> {
+    Ok(parse_tsv(&run(img, &["-l", langs, "--psm", "3", "tsv"])?))
+}
+
+fn parse_tsv(tsv: &str) -> Vec<Word> {
+    tsv.lines()
+        .skip(1)
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split('\t').collect();
+            if f.len() < 12 || f[0] != "5" {
+                return None;
+            }
+            let conf: f32 = f[10].parse().ok()?;
+            let text = f[11..].join("\t").trim().to_string();
+            if conf < 0.0 || text.is_empty() {
+                return None;
+            }
+            let n = |i: usize| f[i].parse::<u32>().ok();
+            Some(Word { text, left: n(6)?, top: n(7)?, width: n(8)?, height: n(9)? })
+        })
+        .collect()
+}
+
 /// Quarter turns clockwise that would put the text upright, when Tesseract is confident.
 pub fn orientation(img: &DynamicImage) -> Result<Option<u8>> {
     let text = run(img, &["--psm", "0"])?;
@@ -90,6 +124,18 @@ pub fn orientation(img: &DynamicImage) -> Result<Option<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_word_boxes_from_tsv() {
+        let tsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n\
+                   4\t1\t1\t1\t1\t0\t10\t20\t300\t30\t-1\t\n\
+                   5\t1\t1\t1\t1\t1\t10\t20\t120\t30\t96.5\tInvoice\n\
+                   5\t1\t1\t1\t1\t2\t140\t20\t60\t30\t91\t 42 \n";
+        let w = parse_tsv(tsv);
+        assert_eq!(w.len(), 2);
+        assert_eq!(w[0], Word { text: "Invoice".into(), left: 10, top: 20, width: 120, height: 30 });
+        assert_eq!(w[1].text, "42");
+    }
 
     #[test]
     fn support_lists_languages_without_osd() {

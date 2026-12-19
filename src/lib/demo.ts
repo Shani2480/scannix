@@ -80,6 +80,24 @@ export async function runDemo(name: string) {
     await s.scan();
     await wait(200);
     await s.rotate(1);
+  } else if (script === "export") {
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "adfDuplex", dpi: 150, skipBlanks: true, grouping: "blankSeparator" });
+    await s.scan();
+    // A made-up folder: screenshots never show the real home folder.
+    s.setPref("exportFolder", "/home/alex/Documents/Scans");
+    s.setPref("exportOptions", { ...s.prefs.exportOptions, mode: "merged" });
+    useApp.getState().setExportOpen(true);
+  } else if (script === "exportrun") {
+    // Checks the whole export path; the folder comes from SCANNIX_DEMO_OUT (a scratch folder).
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "adfDuplex", dpi: 150, skipBlanks: true, grouping: "blankSeparator" });
+    await s.scan();
+    const out = (await import("@/lib/bindings")).commands;
+    const folder = await out.defaultExportFolder();
+    s.setPref("exportFolder", `${folder}/scannix-export-check`);
+    s.setPref("exportOptions", { ...s.prefs.exportOptions, mode: "merged", pdf: { ...s.prefs.exportOptions.pdf, ocrTextLayer: true } });
+    await useApp.getState().runExport();
   } else if (script === "split") {
     await s.selectScanner("mock:duo");
     s.setPrefs({ source: "flatbed", dpi: 150, findItems: true });

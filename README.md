@@ -6,7 +6,7 @@ documents. Everything stays on your computer.
 
 ![Scannix with two documents scanned from the virtual duplex scanner](docs/screenshots/studio-light.png)
 
-> **Status: early (v0.4.0).** Network scanners (eSCL / AirScan, found automatically or added by
+> **Status: early (v0.5.0).** Network scanners (eSCL / AirScan, found automatically or added by
 > address), USB scanners through `ipp-usb` or SANE, and built-in virtual scanners for trying it
 > without hardware. See [PLAN.md](PLAN.md).
 >
@@ -32,16 +32,31 @@ documents. Everything stays on your computer.
   "Clean paper"; hold Compare to see the scan as it came
 - Read text from a page with Tesseract, when installed (on your computer, nothing is uploaded)
 - Millimetre rulers and Space + drag to pan
+- Export (Ctrl E) to PDF (standard, lossless or black-and-white fax; searchable text; a bookmark
+  per document), multi-page TIFF, PNG, JPEG or WebP, with file names from a pattern; Ctrl Shift E
+  exports again to the same folder
 
 ![Four items found on one glass scan, ready to split](docs/screenshots/split-dark.png)
 
 ![A straightened, cleaned-up page with rulers](docs/screenshots/page-tools-light.png)
+
+![The export dialog](docs/screenshots/export-dark.png)
 
 ![Pages sorted into two documents, with a feature hint](docs/screenshots/studio-dark.png)
 
 ![First-run setup](docs/screenshots/setup-light.png)
 
 ![The two-sided scan flip step](docs/screenshots/two-sided-dark.png)
+
+## Installing (Linux)
+
+Release builds come as an **AppImage** (updates itself from inside the app), a **.deb** and an
+**.rpm**. `packaging/` also has an Arch `PKGBUILD` and a Flatpak recipe (network and ipp-usb
+scanners only: SANE drivers on the host aren't visible inside the Flatpak sandbox).
+
+Optional, for more features: `ipp-usb` (USB scanners without a driver), `sane` (USB scanners
+with SANE drivers), `tesseract` with a language such as `tesseract-data-eng` (reading text,
+searchable PDFs) and `tesseract-data-osd` (turning pages upright).
 
 ## Building (Linux)
 
@@ -61,11 +76,14 @@ Release builds that update in-app are signed with the updater key: set
 ## Layout
 
 ```text
-crates/scannix-core/   platform-neutral core: model, backends (mock, stubs), duplex,
-                       grouping, blank detection, sessions, scan orchestration
+crates/scannix-core/   platform-neutral core: model, backends (eSCL, SANE, mock), duplex,
+                       grouping, blank detection, sessions, scan orchestration,
+                       imaging (straighten, find items, edits, OCR), export (PDF, TIFF, images)
 src-tauri/             Tauri shell: commands, scannix:// image protocol
 src/                   React UI (components, store, generated bindings)
 icons/icon.svg         app icon master
+packaging/             desktop file, AppStream metainfo, Arch PKGBUILD, Flatpak manifest
+.github/workflows/     release build (signed updater files) for version tags
 ```
 
 ## License

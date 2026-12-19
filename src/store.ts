@@ -8,6 +8,9 @@ import {
   type DetectedRegion,
   type DuplexMode,
   type EditResult,
+  type ExportEvent,
+  type ExportOptions,
+  type ExportSummary,
   type FailReason,
   type GroupingRule,
   type HistoryState,
@@ -27,7 +30,7 @@ import {
   type WorkflowPreset,
 } from "@/lib/bindings";
 import { newerThan, plural } from "@/lib/utils";
-import { fullEdits, toPageEdits, type Edits, type Rect } from "@/lib/edits";
+import { cropFromShown, fullEdits, toPageEdits, type Edits, type Rect } from "@/lib/edits";
 
 export type Theme = "system" | "light" | "dark";
 export type Glass = "auto" | "full" | "reduced" | "opaque";
@@ -65,6 +68,11 @@ export interface ScanPrefs {
   ocrLanguage: string | null;
   /** Millimetre rulers along the canvas. */
   rulers: boolean;
+  /** Last export choices (Quick export repeats them). */
+  exportOptions: ExportOptions;
+  exportFolder: string | null;
+  /** Export every document, or only the one with the selected page. */
+  exportScope: "all" | "current";
 }
 
 export const DEFAULT_PREFS: ScanPrefs = {
@@ -88,6 +96,15 @@ export const DEFAULT_PREFS: ScanPrefs = {
   splitByKind: false,
   ocrLanguage: null,
   rulers: false,
+  exportOptions: {
+    format: "pdf",
+    mode: "perGroup",
+    pdf: { pageSize: { kind: "auto" }, compression: "jpeg", jpegQuality: 85, ocrTextLayer: false, bookmarksPerGroup: true },
+    quality: 90,
+    filenameTemplate: "{group}_{YYYY-MM-DD}",
+  },
+  exportFolder: null,
+  exportScope: "all",
 };
 
 const DEFAULT_SETTINGS: Required<AppSettings> = {
@@ -188,6 +205,10 @@ interface AppStore {
   comparing: boolean;
   /** A page tool is working. */
   working: PageTool | null;
+  exportOpen: boolean;
+  /** A running export: pages done of all. */
+  exporting: { done: number; pages: number; files: number } | null;
+  lastExport: ExportSummary | null;
   /** Edits being dragged on a slider, before they're saved (one Undo step per drag). */
   draft: { page: string; edits: Edits } | null;
   setPref: <K extends keyof ScanPrefs>(key: K, value: ScanPrefs[K]) => void;
@@ -248,6 +269,13 @@ interface AppStore {
   applySplit: () => Promise<void>;
   readText: () => Promise<void>;
   turnUpright: () => Promise<void>;
+  setExportOpen: (open: boolean) => void;
+  /** Groups an export covers with the current scope. */
+  exportGroups: () => string[];
+  runExport: () => Promise<void>;
+  /** Export again with the last settings to the last folder (Ctrl Shift E). */
+  quickExport: () => Promise<void>;
+  cancelExport: () => void;
   applyPreset: (p: WorkflowPreset) => void;
   savePreset: (name: string) => Promise<void>;
   renamePreset: (p: WorkflowPreset, name: string) => Promise<void>;
@@ -441,6 +469,9 @@ export const useApp = create<AppStore>((set, get) => {
     comparing: false,
     working: null,
     draft: null,
+    exportOpen: false,
+    exporting: null,
+    lastExport: null,
 
     setPref: (key, value) => get().setPrefs({ [key]: value } as Partial<ScanPrefs>),
 
@@ -853,7 +884,6 @@ export const useApp = create<AppStore>((set, get) => {
       const doc = session?.pages.find((p) => p.id === page);
       set({ cropping: false });
       if (!doc || !page) return;
-      const { cropFromShown } = await import("@/lib/edits");
       const e = fullEdits(doc.edits);
       const full = !shown || (shown.width > 0.995 && shown.height > 0.995);
       const crop = full ? null : cropFromShown(shown!, e.quarterTurns);
@@ -917,6 +947,53 @@ export const useApp = create<AppStore>((set, get) => {
       await get().edit(() => commands.recogniseText([page], lang));
       set({ working: null });
     },
+
+    setExportOpen: (open) => set({ exportOpen: open }),
+
+    exportGroups: () => {
+      const { session, selectedPage, prefs } = get();
+      if (!session) return [];
+      if (prefs.exportScope === "current" && selectedPage) {
+        const g = session.groups.find((g) => g.pages.includes(selectedPage));
+        if (g) return [g.id];
+      }
+      return session.groups.filter((g) => g.pages.length).map((g) => g.id);
+    },
+
+    runExport: async () => {
+      const { prefs, exporting, ocr } = get();
+      if (exporting) return;
+      const folder = prefs.exportFolder ?? (await commands.defaultExportFolder());
+      if (!folder) return void toast.error("Choose a folder to export to.");
+      const groups = get().exportGroups();
+      if (!groups.length) return void toast("Nothing to export yet", { description: "Scan some pages first." });
+      const ch = new Channel<ExportEvent>();
+      ch.onmessage = (e) => {
+        if (e.event === "started") set({ exporting: { done: 0, pages: e.pages, files: e.files } });
+        else if (e.event === "pageDone") set((s) => ({ exporting: s.exporting && { ...s.exporting, done: e.done } }));
+      };
+      set({ exporting: { done: 0, pages: 0, files: 0 } });
+      const lang = ocr?.languages.includes(prefs.ocrLanguage ?? "") ? prefs.ocrLanguage : (ocr?.languages.find((l) => l === "eng") ?? ocr?.languages[0] ?? null);
+      try {
+        const r = await commands.startExport({ groups, options: prefs.exportOptions, folder, ocrLanguage: lang }, ch);
+        set({ lastExport: r, exporting: null, exportOpen: false });
+        if (!prefs.exportFolder) get().setPref("exportFolder", folder);
+        const { revealItemInDir } = await import("@tauri-apps/plugin-opener");
+        const show = r.files[0] ? { label: "Show in folder", onClick: () => void revealItemInDir(r.files[0]) } : undefined;
+        if (r.cancelled) toast("Export stopped", { description: r.files.length ? `${plural(r.files.length, "file")} finished before you stopped.` : "No files were written.", action: show });
+        else toast.success(r.files.length === 1 ? `Exported ${plural(r.pages, "page")}` : `Exported ${plural(r.files.length, "file")}`, { description: folder, action: show });
+      } catch (e) {
+        set({ exporting: null });
+        toast.error("Export failed", { description: String(e) });
+      }
+    },
+
+    quickExport: async () => {
+      if (!get().prefs.exportFolder) return get().setExportOpen(true);
+      await get().runExport();
+    },
+
+    cancelExport: () => void commands.cancelExport(),
 
     turnUpright: async () => {
       const page = get().selectedPage;

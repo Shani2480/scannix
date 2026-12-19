@@ -62,6 +62,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::ocr_support,
         commands::recognise_text,
         commands::auto_orient,
+        commands::default_export_folder,
+        commands::export_plan,
+        commands::start_export,
+        commands::cancel_export,
     ])
 }
 
@@ -91,6 +95,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(builder.invoke_handler())
         .register_asynchronous_uri_scheme_protocol("scannix", images::handle)
         .setup(move |app| {

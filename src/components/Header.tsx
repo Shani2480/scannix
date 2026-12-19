@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bookmark, BookmarkPlus, Check, ChevronDown, Loader2, Monitor, Moon, Palette, Plus, Redo2, RefreshCw, Settings, Sun, Undo2, X } from "lucide-react";
+import { Bookmark, BookmarkPlus, Check, ChevronDown, FileDown, Loader2, Monitor, Moon, Palette, Plus, Redo2, RefreshCw, Settings, Sun, Undo2, X } from "lucide-react";
 import type { ScannerInfo, ScannerStatus, WorkflowPreset } from "@/lib/bindings";
 import { releaseNotes } from "@/lib/releaseNotes";
 import { cn, plural } from "@/lib/utils";
@@ -417,6 +417,27 @@ function UndoRedo() {
   );
 }
 
+function ExportButton() {
+  const { setExportOpen, session, exporting, prefs } = useApp();
+  const pages = session?.groups.reduce((n, g) => n + g.pages.length, 0) ?? 0;
+  const hint = useHint("quick-export", "bottom", !!prefs.exportFolder);
+  return (
+    <>
+      {hint.bubble}
+      <button
+        ref={hint.ref}
+        type="button"
+        onClick={() => setExportOpen(true)}
+        disabled={!pages}
+        title="Export (Ctrl E) · again to the same folder: Ctrl Shift E"
+        className="mr-1 flex h-8 items-center gap-1.5 rounded-lg border border-[var(--hairline)] px-3 text-[12.5px] transition-colors hover:bg-signal-soft disabled:opacity-50"
+      >
+        {exporting ? <Loader2 className="size-3.5 animate-spin text-signal" /> : <FileDown className="size-3.5 text-signal" />} Export
+      </button>
+    </>
+  );
+}
+
 export function Header() {
   const { openSettings, update } = useApp();
   return (
@@ -431,6 +452,7 @@ export function Header() {
         <PresetPill />
       </div>
       <div className="flex items-center justify-end gap-1.5">
+        <ExportButton />
         <UndoRedo />
         <ViewMenu />
         <button

@@ -23,6 +23,8 @@ pub struct AppState {
     pub history: Mutex<History>,
     pub settings: JsonFile<AppSettings>,
     pub presets: JsonFile<PresetList>,
+    /// Cancels the running export, if any.
+    pub export: Mutex<Option<CancellationToken>>,
 }
 
 impl AppState {
@@ -43,6 +45,7 @@ impl AppState {
             history: Mutex::new(History::default()),
             settings,
             presets,
+            export: Mutex::new(None),
         }
     }
 

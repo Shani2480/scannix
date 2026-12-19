@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.shani2480.scannix</id>
+  <name>Scannix</name>
+  <summary>Fast, local-first image and document scanning</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <developer id="io.github.shani2480">
+    <name>Shani</name>
+  </developer>
+  <description>
+    <p>Scannix scans from network scanners (AirScan / eSCL, no driver needed) and USB scanners
+    (through ipp-usb or SANE). It sets blank pages aside, sorts pages into documents, straightens
+    crooked pages, splits several photos on the glass into separate pages, reads text with
+    Tesseract and exports PDF, TIFF, PNG, JPEG and WebP.</p>
+    <p>Everything happens on your computer: nothing is uploaded, and the original scans are never changed.</p>
+  </description>
+  <launchable type="desktop-id">io.github.shani2480.scannix.desktop</launchable>
+  <url type="homepage">https://github.com/Shani2480/scannix</url>
+  <url type="bugtracker">https://github.com/Shani2480/scannix/issues</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Graphics</category>
+    <category>Scanning</category>
+  </categories>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/Shani2480/scannix/main/docs/screenshots/studio-light.png</image>
+      <caption>Pages sorted into documents</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/Shani2480/scannix/main/docs/screenshots/split-dark.png</image>
+      <caption>Several photos on the glass, ready to split</caption>
+    </screenshot>
+  </screenshots>
+  <releases>
+    <release version="0.5.0" date="2026-12-19"/>
+    <release version="0.4.0" date="2026-12-19"/>
+  </releases>
+</component>

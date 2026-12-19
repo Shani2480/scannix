@@ -17,6 +17,7 @@ export const HINTS = [
   { id: "compare", text: "Hold to see the scan exactly as it came, before any clean-up." },
   { id: "read-text", text: "Read the text on a page and copy it, right here on your computer." },
   { id: "rotate", text: "Press R to turn a page, Shift R to turn it back. The scan itself stays untouched." },
+  { id: "quick-export", text: "Ctrl Shift E exports again to the same folder with the same settings." },
   { id: "undo", text: "Every change can be undone, even deleted pages and whole scans (Ctrl Z)." },
 ] as const;
 

@@ -1,0 +1,41 @@
+# Maintainer: Shani <190270048+Shani2480@users.noreply.github.com>
+# Builds Scannix from a release tag.
+pkgname=scannix
+pkgver=0.5.0
+pkgrel=1
+pkgdesc="Fast, local-first image and document scanning"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Shani2480/scannix"
+license=('GPL-3.0-or-later')
+depends=('webkit2gtk-4.1' 'gtk3')
+optdepends=(
+  'ipp-usb: USB scanners without a driver (driverless eSCL over USB)'
+  'sane: USB scanners with SANE drivers'
+  'tesseract: read text from pages'
+  'tesseract-data-eng: English text recognition'
+  'tesseract-data-osd: turn pages upright automatically'
+)
+makedepends=('cargo' 'nodejs' 'npm')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  npm ci
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  # The Tauri CLI builds the web UI and switches the app to its bundled pages (not the dev server).
+  npm exec tauri build -- --no-bundle -- --frozen
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/scannix "$pkgdir/usr/bin/scannix"
+  install -Dm644 packaging/linux/io.github.shani2480.scannix.desktop "$pkgdir/usr/share/applications/io.github.shani2480.scannix.desktop"
+  install -Dm644 packaging/linux/io.github.shani2480.scannix.metainfo.xml "$pkgdir/usr/share/metainfo/io.github.shani2480.scannix.metainfo.xml"
+  install -Dm644 icons/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/io.github.shani2480.scannix.svg"
+  install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/io.github.shani2480.scannix.png"
+}
