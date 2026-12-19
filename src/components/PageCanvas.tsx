@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Group, Image as KImage, Layer, Rect, Stage } from "react-konva";
 import type Konva from "konva";
 import { Check, Maximize, Minus, Plus, RotateCcw, RotateCw, Ruler, ScanLine, X } from "lucide-react";
-import { pageUrl } from "@/lib/utils";
+import { pageUrl, plural } from "@/lib/utils";
 import { cropToShown, editsKey, fullEdits, type Rect as FRect } from "@/lib/edits";
 import { CropOverlay, SplitOverlay } from "./CanvasOverlays";
 import { Rulers } from "./Rulers";
@@ -84,7 +84,7 @@ function EmptyState() {
 }
 
 export function PageCanvas() {
-  const { session, selectedPage, preview, previewOpen, rotate, draft, cropping, comparing, split, setCropping, commitCrop, cancelSplit, updateItem, setComparing, prefs, setPref } = useApp();
+  const { session, selectedPage, preview, previewOpen, rotate, draft, cropping, comparing, split, setCropping, commitCrop, cancelSplit, updateItem, setComparing, prefs, setPref, applySplit, working } = useApp();
   const scanning = useApp((s) => !!s.progress);
   const page = session?.pages.find((p) => p.id === selectedPage) ?? null;
   const splitting = !!page && split?.page === page.id && !cropping && !comparing;
@@ -209,6 +209,18 @@ export function PageCanvas() {
       )}
       {page && img && prefs.rulers && !comparing && (
         <Rulers view={view} imgW={img.width} imgH={img.height} mmPerPx={(((committed!.quarterTurns % 2 ? page.heightPx : page.widthPx) / page.dpi) * 25.4 * (mode === "view" && committed!.crop ? (committed!.quarterTurns % 2 ? committed!.crop.height : committed!.crop.width) : 1)) / img.width} />
+      )}
+      {splitting && split && (
+        <div className="animate-rise frost-float absolute bottom-[68px] left-1/2 flex -translate-x-1/2 items-center gap-2 px-3 py-1.5 text-[12.5px] whitespace-nowrap">
+          <span className="size-2 rounded-full bg-detect" aria-hidden />
+          <span className="pr-1">{plural(split.items.length, "item")} found</span>
+          <button type="button" className="flex h-7 items-center gap-1 rounded-md px-2 hover:bg-signal-soft" onClick={cancelSplit}>
+            <X className="size-3.5" /> Cancel
+          </button>
+          <button type="button" disabled={!!working} className="flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 font-medium text-primary-foreground disabled:opacity-60" onClick={() => void applySplit()}>
+            <Check className="size-3.5" /> Split into {plural(split.items.length, "page")}
+          </button>
+        </div>
       )}
       {page && (comparing || cropping) && (
         <div className="animate-rise frost-float absolute bottom-[68px] left-1/2 flex -translate-x-1/2 items-center gap-2 px-3 py-1.5 text-[12.5px] whitespace-nowrap">

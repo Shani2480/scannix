@@ -257,6 +257,7 @@ function TextCard() {
 export function PagePanel() {
   const { doc, edits } = usePage();
   const { setComparing, comparing } = useApp();
+  const splitting = useApp((s) => !!s.split && s.split.page === doc?.id);
   const hint = useHint("compare", "left", !!edits && !isPristine(edits));
   if (!doc || !edits)
     return <p className="px-2 py-6 text-center text-[12.5px] text-muted-foreground">Select a page to straighten, crop or clean it up.</p>;
@@ -280,9 +281,10 @@ export function PagePanel() {
           </button>
         </>
       )}
+      {splitting && <ItemsCard />}
       <GeometryCard />
       <ToneCard />
-      <ItemsCard />
+      {!splitting && <ItemsCard />}
       <TextCard />
     </>
   );

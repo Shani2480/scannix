@@ -6,7 +6,7 @@ documents. Everything stays on your computer.
 
 ![Scannix with two documents scanned from the virtual duplex scanner](docs/screenshots/studio-light.png)
 
-> **Status: early (v0.3.0).** Network scanners (eSCL / AirScan, found automatically or added by
+> **Status: early (v0.4.0).** Network scanners (eSCL / AirScan, found automatically or added by
 > address), USB scanners through `ipp-usb` or SANE, and built-in virtual scanners for trying it
 > without hardware. See [PLAN.md](PLAN.md).
 >
@@ -27,6 +27,15 @@ documents. Everything stays on your computer.
 - Presets for scan settings, a first-run setup and a Settings screen
 - Clear help when a scan stops (paper jam, cover open, scanner unreachable)
 - Light and dark themes, adjustable glass effects; in-app updates
+- Several photos or receipts on the glass are found and split into separate, straightened pages
+- Straighten (finds the tilt and trims the background), crop, brightness, contrast, midtones and
+  "Clean paper"; hold Compare to see the scan as it came
+- Read text from a page with Tesseract, when installed (on your computer, nothing is uploaded)
+- Millimetre rulers and Space + drag to pan
+
+![Four items found on one glass scan, ready to split](docs/screenshots/split-dark.png)
+
+![A straightened, cleaned-up page with rulers](docs/screenshots/page-tools-light.png)
 
 ![Pages sorted into two documents, with a feature hint](docs/screenshots/studio-dark.png)
 

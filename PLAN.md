@@ -107,7 +107,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ Edits pipeline: tilt, crop, brightness/contrast/midtones, Clean paper; before/after; rulers; Space+drag pan
 - ✅ Tesseract OCR ("Read text", copy), Settings cards for clean-up and text language; v0.4.0
 - ⏸ `ort` feature gate + model manager: no model yet earns its size; the setting exists, nothing downloads
-- ⬜ Impeccable critique of the Page panel and canvas overlays; README screenshots for 0.4.0
+- ✅ Critique pass on the Page panel and overlays (split gets a canvas action bar); README screenshots
 
 ## Phase 5: export and packaging
 

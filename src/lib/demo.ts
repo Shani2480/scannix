@@ -29,7 +29,10 @@ export async function runDemo(name: string) {
   const s = useApp.getState();
   const theme = name.endsWith(":light") ? "light" : name.endsWith(":dark") ? "dark" : null;
   if (theme) s.setPref("theme", theme);
-  const script = name.split(":")[0];
+  // "<script>-clean": no feature hints (README screenshots).
+  const raw = name.split(":")[0];
+  const script = raw.replace(/-clean$/, "");
+  if (raw !== script) s.updateSettings({ hintsEnabled: false });
   await wait(400);
   if (script === "duplex") {
     await s.selectScanner("mock:duo");
