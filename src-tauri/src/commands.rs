@@ -7,7 +7,7 @@ use scannix_core::history::HistoryState;
 use scannix_core::export::{self, ExportEvent, ExportRequest, ExportSummary};
 use scannix_core::imaging::{self, ocr::OcrSupport};
 use scannix_core::model::{
-    DetectedRegion, DuplexMode, ExportFormat, ExportOptions, GroupId, PageDocument, PageEdits, PageId, PageOrigin, PresetId, ScanSettings, ScannerCapabilities,
+    DetectedRegion, DuplexMode, ExportFormat, ExportOptions, GroupId, PageDocument, PageEdits, PageId, PageOrigin, PresetId, ScanArea, ScanSettings, ScannerCapabilities,
     ScannerInfo, ScannerStatus, WorkflowPreset,
 };
 use scannix_core::settings::AppSettings;
@@ -503,6 +503,24 @@ pub async fn auto_straighten(state: State<'_, AppState>, pages: Vec<PageId>) -> 
 pub async fn detect_items(state: State<'_, AppState>, page: PageId) -> CmdResult<Vec<DetectedRegion>> {
     let (_, doc, raw) = raw_of(&state, page).await?;
     blocking(move || Ok(imaging::detect::detect_items(&raw, doc.dpi))).await
+}
+
+/// The part of the glass to scan for items chosen on the preview (mm, with a small margin).
+#[tauri::command]
+pub fn area_for_items(items: Vec<DetectedRegion>, bed_width_mm: f32, bed_height_mm: f32) -> Option<ScanArea> {
+    imaging::detect::area_around(&items, (bed_width_mm, bed_height_mm), 4.0)
+}
+
+/// Frames for items chosen on the preview, on the sharp scan of `area` that became `page`:
+/// found again on the scan where possible, so the cut follows each item's real edges.
+#[tauri::command]
+pub async fn fit_items(state: State<'_, AppState>, page: PageId, items: Vec<DetectedRegion>, area: ScanArea) -> CmdResult<Vec<DetectedRegion>> {
+    let (_, doc, raw) = raw_of(&state, page).await?;
+    blocking(move || {
+        let found = imaging::detect::detect_items(&raw, doc.dpi);
+        Ok(imaging::detect::fit_to_scan(&items, area, doc.dpi, raw.width(), raw.height(), &found))
+    })
+    .await
 }
 
 /// Cut the given regions out of a page as new pages and put them where the page was (or in a

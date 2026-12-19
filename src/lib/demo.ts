@@ -62,6 +62,15 @@ export async function runDemo(name: string) {
     s.setPref("source", "flatbed");
     await s.previewScan();
     s.setArea({ xMm: 14, yMm: 22, widthMm: 108, heightMm: 84 });
+  } else if (script === "preview-items" || script === "scan-items") {
+    // Items found on the preview, the third left out; "scan-items" then scans the other ones.
+    await s.selectScanner("mock:duo");
+    s.setPref("source", "flatbed");
+    s.setPref("dpi", 150);
+    await s.previewScan();
+    const third = useApp.getState().preview?.info.items[2];
+    if (third) s.togglePreviewItem(third.id);
+    if (script === "scan-items") await useApp.getState().scanItems();
   } else if (script === "network") {
     await s.addScanner(FAKE_ESCL, false);
     s.setPref("source", "adfDuplex");

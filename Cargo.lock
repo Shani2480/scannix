@@ -3461,7 +3461,7 @@ dependencies = [
 
 [[package]]
 name = "scannix"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "directories",
  "image",
@@ -3487,7 +3487,7 @@ dependencies = [
 
 [[package]]
 name = "scannix-core"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "async-trait",
  "axum",

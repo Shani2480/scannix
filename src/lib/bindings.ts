@@ -74,6 +74,13 @@ export const commands = {
 	 * group per kind). The original page goes; Undo brings it back.
 	 */
 	applySplit: (page: string, regions: DetectedRegion[], byKind: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("apply_split", { page, regions, byKind }, options),
+	/** The part of the glass to scan for items chosen on the preview (mm, with a small margin). */
+	areaForItems: (items: DetectedRegion[], bedWidthMm: number | null, bedHeightMm: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ScanArea | null>("area_for_items", { items, bedWidthMm, bedHeightMm }, options),
+	/**
+	 * Frames for items chosen on the preview, on the sharp scan of `area` that became `page`:
+	 * found again on the scan where possible, so the cut follows each item's real edges.
+	 */
+	fitItems: (page: string, items: DetectedRegion[], area: ScanArea, options?: InvokeOptions) => __TAURI_INVOKE<DetectedRegion[]>("fit_items", { page, items, area }, options),
 	/** What the system's Tesseract offers; `None` when it isn't installed. */
 	ocrSupport: (options?: InvokeOptions) => __TAURI_INVOKE<OcrSupport | null>("ocr_support", undefined, options),
 	/** Read the text on pages (as the user sees them) and keep it with each page. */
@@ -394,6 +401,11 @@ export type Preview = {
 	/**  The bed area the image covers, in mm (the selection is measured against this). */
 	widthMm: number | null,
 	heightMm: number | null,
+	/**
+	 *  Items found on the glass (photos, receipts, cards), corners in mm from the glass's
+	 *  top-left. Empty when there is one page or nothing on the glass.
+	 */
+	items: DetectedRegion[],
 };
 
 /**  A scanner added by address. */

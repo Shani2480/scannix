@@ -7,6 +7,15 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.6.0",
+    date: "2026-12-19",
+    notes: [
+      "The flatbed preview now marks each photo, receipt or card it finds on the glass. Click one to leave it out, then \"Scan these\" scans just the area around the rest at full quality.",
+      "Items picked on the preview are found again on the sharp scan and cut out along their real edges, ready to split into separate pages.",
+      "On the preview, number keys pick items and Enter scans them.",
+    ],
+  },
+  {
     version: "0.5.2",
     date: "2026-12-19",
     notes: [

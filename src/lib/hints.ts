@@ -8,6 +8,7 @@ import { create } from "zustand";
 export const HINTS = [
   { id: "add-by-address", text: "Scanner not listed? Add it by its IP address from the scanner menu." },
   { id: "preview-area", text: "Preview the glass, then drag a box to scan just one photo." },
+  { id: "preview-items", text: "Scannix spots each photo on the preview. Click the ones to leave out, and it scans just the rest, each cut out sharp." },
   { id: "presets", text: "Save your scan settings as a preset and switch with one click." },
   { id: "blank-separator", text: "Put an empty sheet between documents and Scannix splits them for you." },
   { id: "manual-duplex", text: "Two-sided pages on a one-sided feeder: scan the fronts, turn the stack, scan the backs." },

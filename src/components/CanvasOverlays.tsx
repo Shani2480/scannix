@@ -13,7 +13,7 @@ export function useCanvasColours() {
     mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     return () => mo.disconnect();
   }, []);
-  return dark ? { detect: "#4fd0f0", detectFill: "rgba(79,208,240,0.10)", signal: "#ff7a2a", ink: "#0e1013" } : { detect: "#1688bd", detectFill: "rgba(22,136,189,0.10)", signal: "#ff6200", ink: "#ffffff" };
+  return dark ? { detect: "#4fd0f0", detectFill: "rgba(79,208,240,0.10)", detectFillHot: "rgba(79,208,240,0.2)", signal: "#ff7a2a", ink: "#0e1013" } : { detect: "#1688bd", detectFill: "rgba(22,136,189,0.10)", detectFillHot: "rgba(22,136,189,0.2)", signal: "#ff6200", ink: "#ffffff" };
 }
 
 /** "2  −7.0°": the item number, and its tilt when it has one. */

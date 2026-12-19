@@ -161,6 +161,9 @@ pub struct Preview {
     /// The bed area the image covers, in mm (the selection is measured against this).
     pub width_mm: f32,
     pub height_mm: f32,
+    /// Items found on the glass (photos, receipts, cards), corners in mm from the glass's
+    /// top-left. Empty when there is one page or nothing on the glass.
+    pub items: Vec<DetectedRegion>,
 }
 
 pub const PREVIEW_FILE: &str = "preview.jpg";
@@ -194,15 +197,16 @@ pub async fn preview(
     let path = store.root().join(PREVIEW_FILE);
     let (w, h) = (raw.image.width(), raw.image.height());
     let dpi = raw.dpi as f32;
-    tokio::task::spawn_blocking(move || -> Result<()> {
+    let items = tokio::task::spawn_blocking(move || -> Result<Vec<DetectedRegion>> {
         std::fs::create_dir_all(path.parent().unwrap())?;
         let img = crate::imaging::fit_within(&raw.image, 1600);
         img.to_rgb8().save_with_format(&path, image::ImageFormat::Jpeg)?;
-        Ok(())
+        let found = crate::imaging::detect::detect_items(&raw.image, raw.dpi);
+        Ok(crate::imaging::detect::regions_to_mm(found, raw.dpi))
     })
     .await
     .map_err(|e| Error::Device(e.to_string()))??;
-    Ok(Preview { width_px: w, height_px: h, width_mm: w as f32 / dpi * 25.4, height_mm: h as f32 / dpi * 25.4 })
+    Ok(Preview { width_px: w, height_px: h, width_mm: w as f32 / dpi * 25.4, height_mm: h as f32 / dpi * 25.4, items })
 }
 
 /// `Some(placement)` adds it to the session right away (live), `None` holds it and returns it.

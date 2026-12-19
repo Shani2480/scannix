@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::deskew::border_colour;
 use super::fit_within;
-use crate::model::{DetectedRegion, ItemKind, Point};
+use crate::model::{DetectedRegion, ItemKind, Point, ScanArea};
 
 const WORK_SIDE: u32 = 700;
 /// Colour distance from the lid that counts as "something is here".
@@ -80,6 +80,86 @@ pub fn detect_items(img: &DynamicImage, dpi: u32) -> Vec<DetectedRegion> {
     }
     reading_order(&mut out);
     out
+}
+
+/// Pixel positions at `dpi` → millimetres (for items found on a preview of the whole glass).
+pub fn regions_to_mm(regions: Vec<DetectedRegion>, dpi: u32) -> Vec<DetectedRegion> {
+    let k = MM_PER_INCH / dpi.max(1) as f32;
+    regions
+        .into_iter()
+        .map(|mut r| {
+            r.corners.iter_mut().for_each(|p| *p = Point { x: p.x * k, y: p.y * k });
+            r
+        })
+        .collect()
+}
+
+const MM_PER_INCH: f32 = 25.4;
+
+/// Place items chosen on the preview (corners in mm on the glass) onto a sharp scan of `area`
+/// (`w × h` px at `dpi`). Each one takes the frame found on the sharp scan nearest to where the
+/// preview put it, which is more exact; without a good match it keeps the preview's frame,
+/// trimmed to the scan. Ids and order stay those of the preview.
+pub fn fit_to_scan(items_mm: &[DetectedRegion], area: ScanArea, dpi: u32, w: u32, h: u32, found: &[DetectedRegion]) -> Vec<DetectedRegion> {
+    let k = dpi as f32 / MM_PER_INCH;
+    let centre = |r: &DetectedRegion| region_frame(r).0;
+    let mut used = vec![false; found.len()];
+    items_mm
+        .iter()
+        .filter(|r| r.corners.len() == 4)
+        .map(|r| {
+            let corners: Vec<Point> = r.corners.iter().map(|p| Point { x: (p.x - area.x_mm) * k, y: (p.y - area.y_mm) * k }).collect();
+            let guess = DetectedRegion { corners, ..r.clone() };
+            let ((gx, gy), gw, gh) = region_frame(&guess);
+            // Within a quarter of the item's size (at least 8 mm), and about the same size.
+            let reach = (gw.min(gh) * 0.25).max(8.0 * k);
+            let best = found
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| !used[*i])
+                .filter(|(_, f)| {
+                    let ((_, _), fw, fh) = region_frame(f);
+                    let ratio = (fw * fh) / (gw * gh).max(1.0);
+                    (0.6..1.6).contains(&ratio)
+                })
+                .map(|(i, f)| {
+                    let (fx, fy) = centre(f);
+                    (i, (fx - gx).hypot(fy - gy))
+                })
+                .filter(|(_, d)| *d <= reach)
+                .min_by(|a, b| a.1.total_cmp(&b.1));
+            match best {
+                Some((i, _)) => {
+                    used[i] = true;
+                    DetectedRegion { id: r.id, ..found[i].clone() }
+                }
+                None => {
+                    let c: [(f32, f32); 4] = std::array::from_fn(|j| (guess.corners[j].x, guess.corners[j].y));
+                    let c = fit_inside(c, w as f32, h as f32);
+                    DetectedRegion { corners: c.iter().map(|&(x, y)| Point { x, y }).collect(), ..guess }
+                }
+            }
+        })
+        .collect()
+}
+
+/// The part of the glass to scan for the chosen items: around all of them with a margin,
+/// within the glass (`bed` in mm).
+pub fn area_around(items_mm: &[DetectedRegion], bed: (f32, f32), margin_mm: f32) -> Option<ScanArea> {
+    let pts = items_mm.iter().flat_map(|r| r.corners.iter());
+    let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+    for p in pts {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    }
+    if x0 > x1 {
+        return None;
+    }
+    let (x0, y0) = ((x0 - margin_mm).max(0.0), (y0 - margin_mm).max(0.0));
+    let (x1, y1) = ((x1 + margin_mm).min(bed.0), (y1 + margin_mm).min(bed.1));
+    Some(ScanArea { x_mm: x0, y_mm: y0, width_mm: x1 - x0, height_mm: y1 - y0 })
 }
 
 /// Move the edges of a rectangle (corners clockwise) inward until every corner lies inside a
@@ -218,6 +298,39 @@ pub fn region_frame(r: &DetectedRegion) -> ((f32, f32), f32, f32) {
 mod tests {
     use super::*;
     use crate::backend::mock::render::{flatbed_layout, render_flatbed};
+
+    #[test]
+    fn items_chosen_on_a_preview_land_on_the_sharp_scan() {
+        // Preview of the whole glass at 50 dpi; the user keeps the first two items.
+        let preview = detect_items(&render_flatbed(50, 3), 50);
+        let picked: Vec<DetectedRegion> = regions_to_mm(preview, 50).into_iter().take(2).collect();
+        let area = area_around(&picked, crate::backend::mock::render::BED_MM, 4.0).unwrap();
+        // The sharp scan of just that area, at 150 dpi.
+        let dpi = 150;
+        let k = dpi as f32 / 25.4;
+        let full = render_flatbed(dpi, 3);
+        let (ax, ay) = ((area.x_mm * k) as u32, (area.y_mm * k) as u32);
+        let scan = full.crop_imm(ax, ay, (area.width_mm * k) as u32, (area.height_mm * k) as u32);
+        let found = detect_items(&scan, dpi);
+        let fitted = fit_to_scan(&picked, area, dpi, scan.width(), scan.height(), &found);
+        assert_eq!(fitted.len(), 2);
+        let truth = flatbed_layout();
+        for (f, p) in fitted.iter().zip(&picked) {
+            assert_eq!(f.id, p.id, "ids follow the preview");
+            let ((x, y), _, _) = region_frame(f);
+            let (mx, my) = (x / k + area.x_mm, y / k + area.y_mm);
+            let t = truth.iter().min_by(|a, b| {
+                let d = |t: &crate::backend::mock::render::PlacedItem| (t.center_mm.0 - mx).hypot(t.center_mm.1 - my);
+                d(a).total_cmp(&d(b))
+            });
+            let t = t.unwrap();
+            assert!((t.center_mm.0 - mx).abs() < 1.5 && (t.center_mm.1 - my).abs() < 1.5, "{t:?} vs ({mx}, {my})");
+            assert!((f.angle_deg - t.angle_deg).abs() < 1.0);
+        }
+        // Nothing found on the scan: the preview frames are used, inside the scan.
+        let fallback = fit_to_scan(&picked, area, dpi, scan.width(), scan.height(), &[]);
+        assert!(fallback.iter().all(|r| r.corners.iter().all(|p| p.x >= -0.1 && p.y >= -0.1 && p.x <= scan.width() as f32 + 0.1 && p.y <= scan.height() as f32 + 0.1)));
+    }
 
     #[test]
     fn an_item_over_the_edge_keeps_its_frame_inside() {

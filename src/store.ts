@@ -180,6 +180,12 @@ interface AppStore {
   previewOpen: boolean;
   /** Area chosen on the preview, in mm; used for flatbed scans. */
   area: ScanArea | null;
+  /** Ids of the items found on the preview that the user left out of "Scan these items". */
+  previewSkipped: string[];
+  /** The area was set by "Scan these items" (not drawn), so the items still lead on the preview. */
+  areaFromItems: boolean;
+  /** Items chosen on the preview whose frames are fitted to the next flatbed scan. */
+  pendingFit: { items: DetectedRegion[]; area: ScanArea } | null;
   addScannerOpen: boolean;
   setupOpen: boolean;
   settingsSection: SettingsSection | null;
@@ -230,6 +236,10 @@ interface AppStore {
   pollStatus: () => Promise<void>;
   previewScan: () => Promise<void>;
   setArea: (area: ScanArea | null) => void;
+  togglePreviewItem: (id: string) => void;
+  pickAllItems: () => void;
+  /** Scan only the area around the items chosen on the preview, then review them for the split. */
+  scanItems: () => Promise<void>;
   closePreview: () => void;
   showPreview: () => void;
   selectPage: (id: string | null) => void;
@@ -414,12 +424,27 @@ export const useApp = create<AppStore>((set, get) => {
       toast.success(`${plural(r.kept, "page")} scanned${extra}`, {
         action: r.kept + r.skipped ? { label: "Undo", onClick: () => void get().undo() } : undefined,
       });
-      const { prefs, selectedPage } = get();
-      if (r.kept === 1 && prefs.source === "flatbed" && prefs.findItems && selectedPage) void get().findItems(selectedPage);
+      const { prefs, selectedPage, pendingFit } = get();
+      set({ pendingFit: null });
+      if (r.kept === 1 && prefs.source === "flatbed" && selectedPage && pendingFit) void fitChosenItems(selectedPage, pendingFit);
+      else if (r.kept === 1 && prefs.source === "flatbed" && prefs.findItems && selectedPage) void get().findItems(selectedPage);
     } else if (r.kind === "failed") {
       set({ failure: { reason: r.reason, message: r.message } });
     } else {
       toast("Scan cancelled", { description: "Pages scanned before you stopped are kept." });
+    }
+  };
+
+  /** Items chosen on the preview → their frames on the sharp scan, ready to review and split. */
+  const fitChosenItems = async (page: string, fit: { items: DetectedRegion[]; area: ScanArea }) => {
+    set({ working: "detect", cropping: false, inspectorTab: "page" });
+    try {
+      const items = await commands.fitItems(page, fit.items, fit.area);
+      set({ split: items.length ? { page, items } : null });
+    } catch (e) {
+      toast.error("Couldn't place the items on the scan", { description: String(e) });
+    } finally {
+      set({ working: null });
     }
   };
 
@@ -451,6 +476,9 @@ export const useApp = create<AppStore>((set, get) => {
     preview: null,
     previewOpen: false,
     area: null,
+    previewSkipped: [],
+    areaFromItems: false,
+    pendingFit: null,
     addScannerOpen: false,
     setupOpen: false,
     settingsSection: null,
@@ -636,7 +664,7 @@ export const useApp = create<AppStore>((set, get) => {
         set({ progress: null });
         if (info) {
           if (prefs.source !== "flatbed") get().setPref("source", "flatbed");
-          set({ preview: { info, version: Date.now() }, previewOpen: true, selectedPage: null });
+          set({ preview: { info, version: Date.now() }, previewOpen: true, selectedPage: null, previewSkipped: [] });
         }
       } catch (e) {
         set({ progress: null });
@@ -644,7 +672,32 @@ export const useApp = create<AppStore>((set, get) => {
       }
     },
 
-    setArea: (area) => set({ area }),
+    setArea: (area) => set({ area, areaFromItems: false }),
+
+    // Picking items goes back to item mode: a drawn area would otherwise decide the scan.
+    togglePreviewItem: (id) =>
+      set((s) => ({
+        previewSkipped: s.previewSkipped.includes(id) ? s.previewSkipped.filter((x) => x !== id) : [...s.previewSkipped, id],
+        ...(s.area && !s.areaFromItems ? { area: null } : {}),
+      })),
+
+    pickAllItems: () => set((s) => ({ previewSkipped: [], ...(s.area && !s.areaFromItems ? { area: null } : {}) })),
+
+    scanItems: async () => {
+      const { preview, previewSkipped, progress } = get();
+      if (!preview || progress) return;
+      const items = preview.info.items.filter((r) => !previewSkipped.includes(r.id));
+      if (!items.length) return;
+      const area = await commands.areaForItems(items, preview.info.widthMm, preview.info.heightMm);
+      if (!area) {
+        toast.error("Couldn't work out an area around those items", { description: "Drag an area on the preview instead." });
+        return;
+      }
+      set({ area, areaFromItems: true, pendingFit: { items, area } });
+      await get().scan();
+      // The scan's report used it; a scan that failed leaves nothing to fit.
+      set({ pendingFit: null });
+    },
 
     closePreview: () => set({ previewOpen: false }),
 
@@ -655,7 +708,7 @@ export const useApp = create<AppStore>((set, get) => {
     selectScanner: async (id) => {
       if (id !== get().prefs.scannerId) {
         if (get().area) toast("Scan area cleared", { description: "The area belonged to the previous scanner's preview." });
-        set({ preview: null, previewOpen: false, area: null, failure: null });
+        set({ preview: null, previewOpen: false, area: null, areaFromItems: false, previewSkipped: [], pendingFit: null, failure: null });
       }
       get().setPref("scannerId", id);
       try {

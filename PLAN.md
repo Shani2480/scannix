@@ -118,12 +118,13 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ `security-audit` (unit review of 9 units, second check, cross-unit pass, dependency check against OSV, dependency parsers, variant search): 23 findings (2 high, 10 medium, 11 low, none critical), all fixed in v0.5.1; THREAT-MODEL.md written
 - ✅ GitHub repo created, v0.5.1 built and signed by the release workflow (draft)
 - ✅ Tested against a real network scanner over Wi-Fi: discovery, a flatbed scan, finding two photos; fixes in v0.5.2 (slow first mDNS answer, black-and-white photos, frames over the glass edge)
+- ✅ Items on the preview: the preview marks each item it finds; pick some and "Scan these" scans only the area around them, then finds them again on the sharp scan for the split review (number keys pick, Enter scans); v0.6.0
 - ⬜ Publish the draft release (your click)
 - ⬜ Mobile and tablet layouts; Windows / macOS backends (WIA, ImageCapture)
 
 ## Known limits
 
-- Tested against SANE's test driver and a fake eSCL scanner; not yet on real hardware.
+- Tested against SANE's test driver, a fake eSCL scanner and one real network scanner (Wi-Fi); no USB scanner yet.
 - The SANE backend serialises calls through one lock; two SANE scanners can't scan at the same time.
 - Edits show at view size (2400 px) in the app; export applies them to the full scan.
 - The PDF text layer uses the standard Helvetica font: letters outside Latin-1 become "?" in copied text.
@@ -133,7 +134,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - `chrono` and three indirect zbus crates are marked unmaintained (no known vulnerability).
 - The Flatpak can't see SANE drivers on the host; its .deb source hash must be set per release.
 - Sliders save 0.3 s after you stop; tone changes appear once the page re-renders (tilt previews live).
-- Item finding needs some space between items and a lid that differs from them.
+- Item finding needs some space between items and a lid that differs from them; on the preview (low dpi) small items close together may merge.
 - WebKitGTK can't nest `backdrop-filter`: dialogs and menus inside frosted bars are drawn solid.
 - Undo history lives in memory: it starts fresh after a restart (the session itself is kept).
 - In-app updates need a published GitHub release; until then the check says none was found.
