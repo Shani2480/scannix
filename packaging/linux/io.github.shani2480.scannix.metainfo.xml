@@ -34,6 +34,9 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.6.0" date="2026-12-19">
+      <description><p>Pick the photos found on the flatbed preview and scan just those, each cut out along its real edges.</p></description>
+    </release>
     <release version="0.5.2" date="2026-12-19">
       <description><p>Finds slow network scanners first time, recognises black-and-white photos, keeps item frames inside the scan.</p></description>
     </release>
