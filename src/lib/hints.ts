@@ -8,6 +8,8 @@ import { create } from "zustand";
 export const HINTS = [
   { id: "add-by-address", text: "Scanner not listed? Add it by its IP address from the scanner menu." },
   { id: "preview-area", text: "Preview the glass, then drag a box to scan just one photo." },
+  { id: "smart-names", text: "Smart names read the date, the sender and the kind of paper from each document: “2026-11-14 Energie Direct Invoice.pdf”." },
+  { id: "redact", text: "Black out hides a BSN, bank number, phone number or anything you draw over, in every export and in the searchable text." },
   { id: "preview-items", text: "Scannix spots each photo on the preview. Click the ones to leave out, and it scans just the rest, each cut out sharp." },
   { id: "presets", text: "Save your scan settings as a preset and switch with one click." },
   { id: "blank-separator", text: "Put an empty sheet between documents and Scannix splits them for you." },

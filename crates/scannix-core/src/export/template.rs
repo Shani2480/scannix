@@ -10,6 +10,8 @@ pub struct NameParts<'a> {
     /// Page number within its document, from 1 (per-page files only).
     pub page: Option<usize>,
     pub when: DateTime<Local>,
+    /// What the document says about itself, for `{doc-date}`, `{sender}` and `{kind}`.
+    pub facts: Option<&'a super::facts::DocFacts>,
 }
 
 /// Tokens the UI offers, with what each stands for.
@@ -19,7 +21,15 @@ pub const TOKENS: &[(&str, &str)] = &[
     ("{time}", "time (HH-MM)"),
     ("{index}", "file number"),
     ("{page}", "page number"),
+    ("{doc-date}", "date on the document"),
+    ("{sender}", "sender"),
+    ("{kind}", "invoice, receipt, letter …"),
 ];
+
+/// The template reads what's written on the pages (they need recognised text).
+pub fn uses_facts(template: &str) -> bool {
+    ["{doc-date}", "{sender}", "{kind}"].iter().any(|t| template.contains(t))
+}
 
 /// Fill in a template and make the result safe as a file name (no extension).
 pub fn render(template: &str, p: &NameParts) -> String {
@@ -33,12 +43,34 @@ pub fn render(template: &str, p: &NameParts) -> String {
         .replace("{DD}", &p.when.format("%d").to_string())
         .replace("{time}", &p.when.format("%H-%M").to_string())
         .replace("{index}", &format!("{:02}", p.index));
+    if uses_facts(&s) {
+        let f = p.facts.cloned().unwrap_or_default();
+        // Fallbacks: today's date, "Document"; no sender leaves its place out.
+        s = s
+            .replace("{doc-date}", &f.date.map_or(date.clone(), |d| d.format("%Y-%m-%d").to_string()))
+            .replace("{kind}", if f.kind.is_empty() { "Document" } else { f.kind })
+            .replace("{sender}", f.sender.as_deref().unwrap_or(""));
+        s = tidy_gaps(&s);
+    }
     match p.page {
         Some(n) if s.contains("{page}") => s = s.replace("{page}", &format!("{n:03}")),
         Some(n) => s = format!("{s}_p{n:03}"),
         None => s = s.replace("{page}", ""),
     }
     sanitize(&s)
+}
+
+/// Collapse separators left behind by an empty part ("2026-03-09__Invoice" → "2026-03-09_Invoice").
+fn tidy_gaps(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars() {
+        let sep = matches!(c, '_' | ' ' | '-');
+        if sep && out.chars().last().is_some_and(|l| matches!(l, '_' | ' ' | '-')) {
+            continue;
+        }
+        out.push(c);
+    }
+    out.trim_matches(|c| matches!(c, '_' | ' ' | '-')).to_string()
 }
 
 /// Replace characters that aren't allowed in file names on Linux, Windows or macOS.
@@ -63,7 +95,23 @@ mod tests {
     use chrono::TimeZone;
 
     fn parts(page: Option<usize>) -> NameParts<'static> {
-        NameParts { group: "Tax receipts 2026", index: 3, page, when: Local.with_ymd_and_hms(2026, 3, 9, 14, 5, 0).unwrap() }
+        NameParts { group: "Tax receipts 2026", index: 3, page, when: Local.with_ymd_and_hms(2026, 3, 9, 14, 5, 0).unwrap(), facts: None }
+    }
+
+    #[test]
+    fn fills_in_what_the_document_says() {
+        let f = super::super::facts::DocFacts {
+            date: chrono::NaiveDate::from_ymd_opt(2026, 11, 14),
+            sender: Some("Energie Direct".into()),
+            sender_key: None,
+            kind: "Invoice",
+        };
+        let p = NameParts { facts: Some(&f), ..parts(None) };
+        assert_eq!(render("{doc-date} {sender} {kind}", &p), "2026-11-14 Energie Direct Invoice");
+        // Nothing found: today's date, no sender, "Document".
+        let none = super::super::facts::DocFacts::default();
+        let p = NameParts { facts: Some(&none), ..parts(None) };
+        assert_eq!(render("{doc-date}_{sender}_{kind}", &p), "2026-03-09_Document");
     }
 
     #[test]

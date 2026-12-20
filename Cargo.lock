@@ -3461,7 +3461,7 @@ dependencies = [
 
 [[package]]
 name = "scannix"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "directories",
  "image",
@@ -3487,7 +3487,7 @@ dependencies = [
 
 [[package]]
 name = "scannix-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -3502,6 +3502,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "pdf-writer",
  "quick-xml",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

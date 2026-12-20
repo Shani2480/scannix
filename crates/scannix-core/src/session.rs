@@ -200,8 +200,22 @@ impl Session {
         Ok(())
     }
 
-    pub fn set_edits(&mut self, page: PageId, edits: PageEdits) -> Result<()> {
-        self.pages.iter_mut().find(|p| p.id == page).ok_or(Error::PageNotFound)?.edits = edits;
+    pub fn set_edits(&mut self, page: PageId, mut edits: PageEdits) -> Result<()> {
+        let p = self.pages.iter_mut().find(|p| p.id == page).ok_or(Error::PageNotFound)?;
+        // Black boxes stay on the same paper when the tilt or crop changed (and they didn't).
+        if edits.redactions == p.edits.redactions && (edits.crop != p.edits.crop || edits.deskew_deg != p.edits.deskew_deg) {
+            let new = edits.clone();
+            crate::redact::refit(&mut edits.redactions, &p.edits, &new, p.width_px as f32, p.height_px as f32);
+        }
+        // Text found under a black box leaves the page's stored text too.
+        if let Some(t) = &mut p.ocr_text {
+            for r in &edits.redactions {
+                if let Some(found) = r.text.as_deref().filter(|f| !f.trim().is_empty()) {
+                    *t = t.replace(found, "█████");
+                }
+            }
+        }
+        p.edits = edits;
         Ok(())
     }
 

@@ -97,6 +97,34 @@ export async function runDemo(name: string) {
     await s.scan();
     await wait(300);
     document.querySelectorAll<HTMLButtonElement>("aside section button[aria-expanded=false]").forEach((b) => b.textContent?.includes("Possible duplicates") && b.click());
+  } else if (script === "redact") {
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "adf", dpi: 150, skipBlanks: true, skipDuplicates: true });
+    await s.scan();
+    await wait(300);
+    const page = useApp.getState().session?.groups[0]?.pages[0];
+    if (page) {
+      useApp.getState().selectPage(page);
+      useApp.setState({ inspectorTab: "page" });
+      await useApp.getState().addRedactions([{ id: crypto.randomUUID(), x: 0.1, y: 0.205, width: 0.5, height: 0.032, kind: "manual", text: null }]);
+      // Made-up findings (the virtual pages carry no real text to read).
+      useApp.setState({
+        redactFound: {
+          page,
+          items: [
+            { id: crypto.randomUUID(), x: 0.1, y: 0.355, width: 0.42, height: 0.03, kind: "iban", text: "NL91 ABNA 0417 1643 00" },
+            { id: crypto.randomUUID(), x: 0.1, y: 0.43, width: 0.3, height: 0.03, kind: "bsn", text: "1112.22.333" },
+          ],
+        },
+      });
+    }
+  } else if (script === "smart") {
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "adfDuplex", dpi: 150, skipBlanks: true, grouping: "blankSeparator" });
+    await s.scan();
+    s.setPref("exportFolder", "/home/alex/Documents/Scans");
+    s.setPref("exportOptions", { ...s.prefs.exportOptions, mode: "perGroup", filenameTemplate: "{doc-date} {sender} {kind}" });
+    useApp.setState({ exportOpen: true });
   } else if (script === "network") {
     await s.addScanner(FAKE_ESCL, false);
     s.setPref("source", "adfDuplex");

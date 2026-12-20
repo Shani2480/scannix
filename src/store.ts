@@ -15,6 +15,7 @@ import {
   type GroupingRule,
   type HistoryState,
   type OcrSupport,
+  type Redaction,
   type InputSource,
   type PaperSize,
   type Preview,
@@ -38,7 +39,13 @@ export type GroupingKind = GroupingRule["kind"];
 export type PaperKind = PaperSize["kind"];
 export type SettingsSection = "appearance" | "scanning" | "scanners" | "hints" | "updates";
 export type InspectorTab = "scan" | "page";
-export type PageTool = "straighten" | "detect" | "split" | "ocr" | "orient";
+export type PageTool = "straighten" | "detect" | "split" | "ocr" | "orient" | "redact-find";
+
+/** The Tesseract language to use: the chosen one if installed, else English, else the first. */
+export function ocrLang(ocr: OcrSupport | null | undefined, chosen: string | null): string | null {
+  if (!ocr) return null;
+  return chosen && ocr.languages.includes(chosen) ? chosen : (ocr.languages.find((l) => l === "eng") ?? ocr.languages[0] ?? null);
+}
 
 /** Inspector and appearance choices, saved in settings.json (`prefs`). */
 export interface ScanPrefs {
@@ -72,6 +79,8 @@ export interface ScanPrefs {
   splitByKind: boolean;
   /** Tesseract language for "Read text". */
   ocrLanguage: string | null;
+  /** Sender names corrected in smart file names, by what the sender was recognised by. */
+  senders: Record<string, string>;
   /** Millimetre rulers along the canvas. */
   rulers: boolean;
   /** Last export choices (Quick export repeats them). */
@@ -104,6 +113,7 @@ export const DEFAULT_PREFS: ScanPrefs = {
   skipDuplicates: true,
   splitByKind: false,
   ocrLanguage: null,
+  senders: {},
   rulers: false,
   exportOptions: {
     format: "pdf",
@@ -216,6 +226,10 @@ interface AppStore {
   split: { page: string; items: DetectedRegion[] } | null;
   /** The canvas shows the crop frame. */
   cropping: boolean;
+  /** Drawing black boxes on the page. */
+  redacting: boolean;
+  /** Sensitive text found on the selected page, waiting to be blacked out or skipped. */
+  redactFound: { page: string; items: Redaction[] } | null;
   /** The canvas shows the scan as it came (held down). */
   comparing: boolean;
   /** A page tool is working. */
@@ -278,6 +292,15 @@ interface AppStore {
   resetEdits: (what: "tone" | "geometry") => Promise<void>;
   straighten: () => Promise<void>;
   setCropping: (on: boolean) => void;
+  setRedacting: (on: boolean) => void;
+  /** Look for BSN, IBAN, email, phone numbers and dates of birth on the selected page. */
+  findSensitive: () => Promise<void>;
+  /** Black out areas on the selected page (one Undo step). */
+  addRedactions: (items: Redaction[], label?: string) => Promise<void>;
+  removeRedactions: (ids: string[] | "all") => Promise<void>;
+  skipFound: (id: string | "all") => void;
+  /** Remember a corrected sender for smart file names. */
+  learnSender: (key: string, name: string) => void;
   /** Save a crop drawn on the canvas (fractions of the shown, uncropped page); null removes it. */
   commitCrop: (shown: Rect | null) => Promise<void>;
   setComparing: (on: boolean) => void;
@@ -508,6 +531,8 @@ export const useApp = create<AppStore>((set, get) => {
     ocr: undefined,
     split: null,
     cropping: false,
+    redacting: false,
+    redactFound: null,
     comparing: false,
     working: null,
     draft: null,
@@ -744,7 +769,7 @@ export const useApp = create<AppStore>((set, get) => {
     selectPage: (id) =>
       set((s) => ({
         ...(id ? { selectedPage: id, previewOpen: false } : { selectedPage: id }),
-        ...(id !== s.selectedPage ? { cropping: false, comparing: false, split: s.split?.page === id ? s.split : null } : {}),
+        ...(id !== s.selectedPage ? { cropping: false, comparing: false, redacting: false, split: s.split?.page === id ? s.split : null } : {}),
       })),
 
     scan: async () => {
@@ -948,7 +973,65 @@ export const useApp = create<AppStore>((set, get) => {
       if (ok && JSON.stringify(before) === JSON.stringify(after)) toast("This page already looks straight");
     },
 
-    setCropping: (on) => set({ cropping: on, comparing: false, split: on ? null : get().split }),
+    setCropping: (on) => set({ cropping: on, comparing: false, redacting: false, split: on ? null : get().split }),
+
+    setRedacting: (on) => set({ redacting: on, cropping: false, comparing: false, split: on ? null : get().split }),
+
+    findSensitive: async () => {
+      const { selectedPage: page, ocr, prefs } = get();
+      if (!page || !ocr || get().working) return;
+      const lang = ocrLang(ocr, prefs.ocrLanguage);
+      if (!lang) return;
+      set({ working: "redact-find", cropping: false, split: null });
+      try {
+        const items = await commands.suggestRedactions(page, lang);
+        if (get().selectedPage !== page) return;
+        set({ redactFound: items.length ? { page, items } : null });
+        if (!items.length) toast("Nothing sensitive found", { description: "No BSN, bank number, email address, phone number or date of birth. Draw a box over anything else you want to hide." });
+      } catch (e) {
+        toast.error(String(e));
+      } finally {
+        set({ working: null });
+      }
+    },
+
+    addRedactions: async (items, label) => {
+      const { session, selectedPage: page } = get();
+      const doc = session?.pages.find((p) => p.id === page);
+      if (!doc || !page || !items.length) return;
+      const e = fullEdits(doc.edits);
+      const ok = await get().edit(() => commands.setPageEdits(page, toPageEdits({ ...e, redactions: [...e.redactions, ...items] }), label ?? "Black out"));
+      if (ok)
+        set((s) => {
+          if (s.redactFound?.page !== page) return {};
+          const left = s.redactFound.items.filter((f) => !items.some((i) => i.id === f.id));
+          return { redactFound: left.length ? { page, items: left } : null };
+        });
+    },
+
+    removeRedactions: async (ids) => {
+      const { session, selectedPage: page } = get();
+      const doc = session?.pages.find((p) => p.id === page);
+      if (!doc || !page) return;
+      const e = fullEdits(doc.edits);
+      const redactions = ids === "all" ? [] : e.redactions.filter((r) => !ids.includes(r.id));
+      if (redactions.length === e.redactions.length) return;
+      await get().edit(() => commands.setPageEdits(page, toPageEdits({ ...e, redactions }), ids === "all" ? "Remove black boxes" : "Remove black box"));
+    },
+
+    skipFound: (id) =>
+      set((s) => {
+        if (!s.redactFound || id === "all") return { redactFound: null };
+        const items = s.redactFound.items.filter((f) => f.id !== id);
+        return { redactFound: items.length ? { ...s.redactFound, items } : null };
+      }),
+
+    learnSender: (key, name) => {
+      const senders = { ...get().prefs.senders };
+      if (name.trim()) senders[key] = name.trim();
+      else delete senders[key];
+      get().setPref("senders", senders);
+    },
 
     commitCrop: async (shown) => {
       const { session, selectedPage: page } = get();
@@ -1046,7 +1129,7 @@ export const useApp = create<AppStore>((set, get) => {
       set({ exporting: { done: 0, pages: 0, files: 0 } });
       const lang = ocr?.languages.includes(prefs.ocrLanguage ?? "") ? prefs.ocrLanguage : (ocr?.languages.find((l) => l === "eng") ?? ocr?.languages[0] ?? null);
       try {
-        const r = await commands.startExport({ groups, options: prefs.exportOptions, folder, ocrLanguage: lang }, ch);
+        const r = await commands.startExport({ groups, options: prefs.exportOptions, folder, ocrLanguage: lang, senders: prefs.senders }, ch);
         set({ lastExport: r, exporting: null, exportOpen: false });
         if (!prefs.exportFolder) get().setPref("exportFolder", folder);
         const { revealItemInDir } = await import("@tauri-apps/plugin-opener");

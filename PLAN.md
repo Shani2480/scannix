@@ -133,8 +133,9 @@ Then the tablet mockup (design only), then macOS and Windows.
 - ✅ Duplicate pages: straightened 200 px-wide fingerprint compared with every earlier page of the feeder job (±2 px shift, strict); a back only counts when its front repeated; "Possible duplicates" bin with Restore; v0.7.0
 
 ### 0.8: redact and names
-- ⬜ Redact: suggested BSN (11-check), IBAN (checksum), email, phone, date of birth from OCR, plus hand-drawn boxes; accept or reject each; burned into exports (pixels and PDF text), undoable in the session
-- ⬜ Smart file names: `{doc-date}`, `{sender}`, `{kind}` from OCR (Dutch and English), preview in Export, fallbacks; sender guessed from the letterhead and learned from corrections (stored locally)
+- ✅ Redact ("Black out"): suggestions from Tesseract word boxes, BSN (11-test), IBAN (mod 97), email, phone, date of birth (next to a birth label); hand-drawn boxes on the canvas; accept or leave each; painted over after tone (pixels), covered words left out of the PDF text layer and stored text; boxes carried through later tilt and crop changes (bounding box of the turned corners, pixel-tested); undoable
+- ✅ Smart file names: `{doc-date}`, `{sender}`, `{kind}` (Dutch and English); sender from the web/mail domain or the letterhead line, corrections remembered per domain/letterhead; pages without text are read during export; fallbacks today's date / "Document"; v0.8.0
+- ✅ Webcams and other video devices (SANE v4l, gphoto2 …, also via `net:`) left out of the scanner list
 
 ### 0.9: library and buttons
 - ⬜ Scan library: every export recorded with its text, kind, sender and date; full view (Ctrl L) with search, filter chips and thumbnails; open / show in folder; missing files drop out
@@ -164,4 +165,6 @@ Then the tablet mockup (design only), then macOS and Windows.
 - Item finding needs some space between items and a lid that differs from them; on the preview (low dpi) small items close together may merge.
 - WebKitGTK can't nest `backdrop-filter`: dialogs and menus inside frosted bars are drawn solid.
 - Undo history lives in memory: it starts fresh after a restart (the session itself is kept).
+- Black-out suggestions need Tesseract with the document's language; numbers split over two lines aren't found (draw a box).
+- Smart names read the first page of each file; a letterhead in a logo image (no text) gives no sender.
 - Floats in the generated TypeScript types are `number | null` (specta allows NaN → null).

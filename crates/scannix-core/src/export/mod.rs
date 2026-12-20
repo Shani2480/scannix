@@ -1,6 +1,7 @@
 //! Export: pages with their edits applied at full resolution, written as PDF, TIFF, PNG, JPEG or
 //! WebP, named from a template. Blocking: run it on a blocking thread.
 
+pub mod facts;
 pub mod pdf;
 pub mod template;
 
@@ -34,6 +35,9 @@ pub struct ExportRequest {
     pub folder: String,
     /// Tesseract language for a PDF text layer.
     pub ocr_language: Option<String>,
+    /// Sender names the user corrected, by what they were recognised by (smart names).
+    #[serde(default)]
+    pub senders: std::collections::BTreeMap<String, String>,
 }
 
 /// Progress of an export.
@@ -65,6 +69,8 @@ pub struct PlannedFile {
     pub pages: Vec<PageDocument>,
     /// (document name, index of its first page in `pages`), for bookmarks.
     pub sections: Vec<(String, usize)>,
+    /// What the pages say about themselves (only when the template asks for it).
+    pub facts: Option<facts::DocFacts>,
 }
 
 fn extension(f: ExportFormat) -> &'static str {
@@ -83,7 +89,7 @@ fn multi_page(f: ExportFormat) -> bool {
 }
 
 /// Decide which files to write. Image formats always write one file per page.
-pub fn plan(session: &Session, groups: &[GroupId], o: &ExportOptions) -> Vec<PlannedFile> {
+pub fn plan(session: &Session, groups: &[GroupId], o: &ExportOptions, senders: &std::collections::BTreeMap<String, String>) -> Vec<PlannedFile> {
     let when = Local::now();
     let chosen: Vec<_> = session
         .groups
@@ -93,31 +99,38 @@ pub fn plan(session: &Session, groups: &[GroupId], o: &ExportOptions) -> Vec<Pla
         .collect();
     let mode = if multi_page(o.format) { o.mode } else { ExportMode::PerPage };
     let mut files = Vec::new();
-    let name = |group: &str, index: usize, page: Option<usize>| render(&o.filename_template, &NameParts { group, index, page, when });
+    let smart = template::uses_facts(&o.filename_template);
+    let facts_of = |pages: &[PageDocument]| smart.then(|| facts::of(pages, senders));
+    let name = |group: &str, index: usize, page: Option<usize>, f: &Option<facts::DocFacts>| {
+        render(&o.filename_template, &NameParts { group, index, page, when, facts: f.as_ref() })
+    };
     match mode {
         ExportMode::Merged => {
-            let mut all = PlannedFile { stem: String::new(), pages: Vec::new(), sections: Vec::new() };
+            let mut all = PlannedFile { stem: String::new(), pages: Vec::new(), sections: Vec::new(), facts: None };
             for (g, pages) in &chosen {
                 all.sections.push((g.clone(), all.pages.len()));
                 all.pages.extend(pages.iter().cloned());
             }
             let group = if chosen.len() == 1 { chosen[0].0.as_str() } else { "Scans" };
-            all.stem = name(group, 1, None);
+            all.facts = facts_of(&all.pages);
+            all.stem = name(group, 1, None, &all.facts);
             if !all.pages.is_empty() {
                 files.push(all);
             }
         }
         ExportMode::PerGroup => {
             for (g, pages) in &chosen {
-                let stem = name(g, files.len() + 1, None);
-                files.push(PlannedFile { stem, pages: pages.clone(), sections: vec![(g.clone(), 0)] });
+                let f = facts_of(pages);
+                let stem = name(g, files.len() + 1, None, &f);
+                files.push(PlannedFile { stem, pages: pages.clone(), sections: vec![(g.clone(), 0)], facts: f });
             }
         }
         ExportMode::PerPage => {
             for (g, pages) in &chosen {
                 for (i, p) in pages.iter().enumerate() {
-                    let stem = name(g, files.len() + 1, Some(i + 1));
-                    files.push(PlannedFile { stem, pages: vec![p.clone()], sections: vec![(g.clone(), 0)] });
+                    let f = facts_of(std::slice::from_ref(p));
+                    let stem = name(g, files.len() + 1, Some(i + 1), &f);
+                    files.push(PlannedFile { stem, pages: vec![p.clone()], sections: vec![(g.clone(), 0)], facts: f });
                 }
             }
         }
@@ -197,7 +210,25 @@ pub fn run(store: &SessionStore, session: &Session, req: &ExportRequest, cancel:
         return Err(Error::Invalid("choose a folder to export to".into()));
     }
     fs::create_dir_all(&folder)?;
-    let files = plan(session, &req.groups, o);
+    // Smart names read what's written on the pages: read pages that have no text yet.
+    let read;
+    let session = match (&req.ocr_language, template::uses_facts(&o.filename_template)) {
+        (Some(l), true) if session.pages.iter().any(|p| p.ocr_text.is_none()) => {
+            let mut s = session.clone();
+            let chosen: Vec<_> = s.groups.iter().filter(|g| req.groups.is_empty() || req.groups.contains(&g.id)).flat_map(|g| g.pages.clone()).collect();
+            for p in s.pages.iter_mut().filter(|p| p.ocr_text.is_none() && chosen.contains(&p.id)) {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                let raw = image::open(store.page_path(session.id, p.id, Rendition::Raw))?;
+                p.ocr_text = ocr::recognise(&apply_edits(&raw, &p.edits), l).ok();
+            }
+            read = s;
+            &read
+        }
+        _ => session,
+    };
+    let files = plan(session, &req.groups, o, &req.senders);
     if files.is_empty() {
         return Err(Error::Invalid("there are no pages to export".into()));
     }
@@ -228,7 +259,14 @@ pub fn run(store: &SessionStore, session: &Session, req: &ExportRequest, cancel:
                     // "Black and white" (fax) turns every page into 1-bit ink on paper.
                     let compression = o.pdf.compression;
                     let words = match (&lang, text_layer) {
-                        (Some(l), true) => ocr::words(&img, l).unwrap_or_default(),
+                        // Belt and braces: a word under a black box never reaches the text layer.
+                        (Some(l), true) => crate::redact::uncovered(
+                            ocr::words(&img, l).unwrap_or_default(),
+                            &p.edits.redactions,
+                            img.width() as f32,
+                            img.height() as f32,
+                            p.edits.quarter_turns,
+                        ),
                         _ => Vec::new(),
                     };
                     pdf_pages.push(pdf::PdfPage {
@@ -347,7 +385,7 @@ mod tests {
         let mut options = ExportOptions { format, mode, filename_template: "{group}".into(), ..Default::default() };
         options.pdf.compression = compression;
         let out = tmp.path().join("out");
-        let req = ExportRequest { groups: vec![], options, folder: out.to_string_lossy().into(), ocr_language: None };
+        let req = ExportRequest { groups: vec![], options, folder: out.to_string_lossy().into(), ocr_language: None, senders: Default::default() };
         let events = std::sync::Mutex::new(Vec::new());
         let sum = run(&store, &s, &req, &CancellationToken::new(), &|e| events.lock().unwrap().push(e)).unwrap();
         let ev = events.into_inner().unwrap();
@@ -405,7 +443,7 @@ mod tests {
         fs::create_dir_all(&out).unwrap();
         fs::write(out.join("Letters.pdf"), b"mine").unwrap();
         let options = ExportOptions { filename_template: "{group}".into(), ..Default::default() };
-        let req = ExportRequest { groups: vec![s.groups[1].id], options, folder: out.to_string_lossy().into(), ocr_language: None };
+        let req = ExportRequest { groups: vec![s.groups[1].id], options, folder: out.to_string_lossy().into(), ocr_language: None, senders: Default::default() };
         let sum = run(&store, &s, &req, &CancellationToken::new(), &|_| {}).unwrap();
         assert_eq!(names(&sum), vec!["Letters (2).pdf"]);
         assert_eq!(fs::read(out.join("Letters.pdf")).unwrap(), b"mine");
@@ -421,7 +459,7 @@ mod tests {
         fs::write(&victim, b"keep me").unwrap();
         std::os::unix::fs::symlink(&victim, out.join("Letters.pdf")).unwrap();
         let options = ExportOptions { filename_template: "{group}".into(), ..Default::default() };
-        let req = ExportRequest { groups: vec![s.groups[1].id], options, folder: out.to_string_lossy().into(), ocr_language: None };
+        let req = ExportRequest { groups: vec![s.groups[1].id], options, folder: out.to_string_lossy().into(), ocr_language: None, senders: Default::default() };
         let sum = run(&store, &s, &req, &CancellationToken::new(), &|_| {}).unwrap();
         assert_eq!(names(&sum), vec!["Letters (2).pdf"]);
         assert_eq!(fs::read(&victim).unwrap(), b"keep me");
@@ -430,7 +468,7 @@ mod tests {
     #[test]
     fn stops_when_cancelled() {
         let (tmp, store, s) = fixture();
-        let req = ExportRequest { groups: vec![], options: ExportOptions::default(), folder: tmp.path().join("o").to_string_lossy().into(), ocr_language: None };
+        let req = ExportRequest { groups: vec![], options: ExportOptions::default(), folder: tmp.path().join("o").to_string_lossy().into(), ocr_language: None, senders: Default::default() };
         let cancel = CancellationToken::new();
         cancel.cancel();
         let sum = run(&store, &s, &req, &cancel, &|_| {}).unwrap();

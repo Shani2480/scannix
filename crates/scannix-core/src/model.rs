@@ -323,6 +323,36 @@ model! {
         /// Clean a document page: flat white paper, crisp text, no shadows or show-through.
         #[serde(default)]
         pub clean_document: bool,
+        /// Areas blacked out, painted over the pixels of everything shown and exported.
+        #[serde(default)]
+        pub redactions: Vec<Redaction>,
+    }
+
+    /// A blacked-out area, as fractions (0–1) of the straightened and cropped page before
+    /// quarter turns (so turning the page keeps it in place).
+    pub struct Redaction {
+        pub id: Uuid,
+        pub x: f32,
+        pub y: f32,
+        pub width: f32,
+        pub height: f32,
+        pub kind: RedactKind,
+        /// What was found there (for suggestions); never exported.
+        #[serde(default)]
+        pub text: Option<String>,
+    }
+
+    /// Why an area is blacked out.
+    #[derive(Copy, Eq, Hash)]
+    pub enum RedactKind {
+        Manual,
+        /// Dutch citizen service number (BSN), checked with the 11-test.
+        Bsn,
+        /// Bank account number, checked with its mod-97 checksum.
+        Iban,
+        Email,
+        Phone,
+        BirthDate,
     }
 
     /// Where a page came from.
@@ -391,7 +421,7 @@ model! {
 
 impl Default for PageEdits {
     fn default() -> Self {
-        Self { quarter_turns: 0, deskew_deg: 0.0, crop: None, brightness: 0.0, contrast: 0.0, gamma: 1.0, whiten: false, revive: 0.0, clean_document: false }
+        Self { quarter_turns: 0, deskew_deg: 0.0, crop: None, brightness: 0.0, contrast: 0.0, gamma: 1.0, whiten: false, revive: 0.0, clean_document: false, redactions: Vec::new() }
     }
 }
 

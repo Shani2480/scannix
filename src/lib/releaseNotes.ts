@@ -7,6 +7,16 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.8.0",
+    date: "2026-12-20",
+    notes: [
+      "Black out: hide part of a page by drawing a box over it, or let Scannix find a BSN, bank number, email address, phone number or date of birth for you to check. Exports have it painted over and leave it out of the searchable text; your scan stays untouched and Undo brings it back.",
+      "Black boxes stay on their text when you straighten or crop the page afterwards.",
+      "Smart file names: “Date on it”, “Sender” and “Kind” come from what's written on the document, such as “2026-11-14 Energie Direct Invoice.pdf”. Correct a sender once in the export preview and Scannix remembers it.",
+      "Webcams and other video devices no longer show up in the scanner list.",
+    ],
+  },
+  {
     version: "0.7.0",
     date: "2026-12-20",
     notes: [

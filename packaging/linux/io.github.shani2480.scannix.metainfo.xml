@@ -34,6 +34,9 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.8.0" date="2026-12-20">
+      <description><p>Black out sensitive text, smart file names read from the documents, and webcams no longer listed as scanners.</p></description>
+    </release>
     <release version="0.7.0" date="2026-12-20">
       <description><p>Revive faded photo colour, clean document pages, and set aside sheets fed twice.</p></description>
     </release>

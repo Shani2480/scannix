@@ -13,6 +13,7 @@ pub mod history;
 pub mod imaging;
 pub mod limits;
 pub mod model;
+pub mod redact;
 pub mod scan;
 pub mod session;
 pub mod settings;

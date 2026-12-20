@@ -239,3 +239,113 @@ export function SplitOverlay({
     </>
   );
 }
+
+const KIND_SHORT: Record<string, string> = { bsn: "BSN", iban: "IBAN", email: "Email", phone: "Phone", birthDate: "Date of birth", manual: "" };
+
+/**
+ * Black boxes on the page as shown (`w`×`h` image pixels). Drag on the page to draw a box; click
+ * a box to take it away. Suggestions (sensitive text found) show dashed: click one to black it
+ * out. Boxes and suggestions come in fractions of the shown page.
+ */
+export function RedactOverlay({
+  w,
+  h,
+  scale,
+  drawing,
+  boxes,
+  found,
+  onDraw,
+  onRemove,
+  onAccept,
+}: {
+  w: number;
+  h: number;
+  scale: number;
+  drawing: boolean;
+  boxes: { id: string; r: FRect }[];
+  found: { id: string; r: FRect; kind: string }[];
+  onDraw: (r: FRect) => void;
+  onRemove: (id: string) => void;
+  onAccept: (id: string) => void;
+}) {
+  const colours = useCanvasColours();
+  const [drag, setDrag] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [hot, setHot] = useState<string | null>(null);
+  const px = (r: FRect) => ({ x: r.x * w, y: r.y * h, width: r.width * w, height: r.height * h });
+  const at = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const p = e.target.getStage()?.getRelativePointerPosition();
+    return p ? { x: Math.max(0, Math.min(w, p.x)), y: Math.max(0, Math.min(h, p.y)) } : null;
+  };
+  const line = 1.5 / scale;
+  const cursor = (c: string) => (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const el = e.target.getStage()?.container();
+    if (el) el.style.cursor = c;
+  };
+  return (
+    <Group>
+      {/* The page itself catches the drag that draws a new box. */}
+      <Rect
+        width={w}
+        height={h}
+        listening={drawing}
+        onMouseEnter={cursor("crosshair")}
+        onMouseLeave={cursor("")}
+        onMouseDown={(e) => {
+          e.cancelBubble = true;
+          const p = at(e);
+          if (p) setDrag({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
+        }}
+        onMouseMove={(e) => {
+          if (!drag) return;
+          const p = at(e);
+          if (p) setDrag({ ...drag, x1: p.x, y1: p.y });
+        }}
+        onMouseUp={() => {
+          if (!drag) return;
+          const r = { x: Math.min(drag.x0, drag.x1), y: Math.min(drag.y0, drag.y1), width: Math.abs(drag.x1 - drag.x0), height: Math.abs(drag.y1 - drag.y0) };
+          setDrag(null);
+          if (r.width * scale > 6 && r.height * scale > 6) onDraw({ x: r.x / w, y: r.y / h, width: r.width / w, height: r.height / h });
+        }}
+      />
+      {boxes.map((b) => (
+        <Rect
+          key={b.id}
+          {...px(b.r)}
+          fill={hot === b.id ? "rgba(255,98,0,0.28)" : "rgba(0,0,0,0)"}
+          stroke={hot === b.id ? colours.signal : undefined}
+          strokeWidth={line}
+          onMouseEnter={(e) => (setHot(b.id), cursor("pointer")(e))}
+          onMouseLeave={(e) => (setHot(null), cursor(drawing ? "crosshair" : "")(e))}
+          onClick={() => onRemove(b.id)}
+        />
+      ))}
+      {found.map((f) => {
+        const r = px(f.r);
+        const label = KIND_SHORT[f.kind] ?? "";
+        return (
+          <Group key={f.id} onMouseEnter={(e) => (setHot(f.id), cursor("pointer")(e))} onMouseLeave={(e) => (setHot(null), cursor(drawing ? "crosshair" : "")(e))} onClick={() => onAccept(f.id)}>
+            <Rect {...r} fill={hot === f.id ? "rgba(255,98,0,0.32)" : "rgba(255,98,0,0.14)"} stroke={colours.signal} strokeWidth={line} dash={[5 / scale, 3 / scale]} />
+            {label && (
+              <>
+                <Rect x={r.x} y={r.y - 17 / scale} width={(label.length * 6.4 + 10) / scale} height={15 / scale} fill={colours.signal} cornerRadius={3 / scale} />
+                <Text x={r.x + 5 / scale} y={r.y - 14.5 / scale} text={label} fontSize={10.5 / scale} fontStyle="600" fill="#ffffff" listening={false} />
+              </>
+            )}
+          </Group>
+        );
+      })}
+      {drag && (
+        <Rect
+          x={Math.min(drag.x0, drag.x1)}
+          y={Math.min(drag.y0, drag.y1)}
+          width={Math.abs(drag.x1 - drag.x0)}
+          height={Math.abs(drag.y1 - drag.y0)}
+          fill="rgba(0,0,0,0.85)"
+          stroke={colours.signal}
+          strokeWidth={line}
+          listening={false}
+        />
+      )}
+    </Group>
+  );
+}

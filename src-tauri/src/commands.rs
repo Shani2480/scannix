@@ -631,9 +631,49 @@ pub fn default_export_folder(app: tauri::AppHandle) -> Option<String> {
     app.path().document_dir().or_else(|_| app.path().home_dir()).ok().map(|p| p.to_string_lossy().into_owned())
 }
 
-/// Preview of the file names an export would write (first few), for the dialog.
+/// One file an export would write, for the dialog's preview.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PlannedName {
+    pub file: String,
+    /// The sender smart names found, and what it was recognised by (to remember a correction).
+    pub sender: Option<String>,
+    pub sender_key: Option<String>,
+    /// None of the file's pages has recognised text yet (smart names read it at export).
+    pub unread: bool,
+}
+
+/// Look for sensitive text (BSN, IBAN, email, phone, date of birth) on a page as shown, and
+/// suggest boxes to black out. Nothing changes until the user accepts them.
 #[tauri::command]
-pub async fn export_plan(state: State<'_, AppState>, groups: Vec<GroupId>, options: ExportOptions) -> CmdResult<Vec<String>> {
+pub async fn suggest_redactions(state: State<'_, AppState>, page: PageId, languages: String) -> CmdResult<Vec<scannix_core::model::Redaction>> {
+    if !languages.split('+').all(|l| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
+        return Err("That language code isn't valid.".into());
+    }
+    let (_, doc, raw) = raw_of(&state, page).await?;
+    blocking(move || {
+        // Read the page without its boxes, so text already covered is found again (and skipped).
+        let bare = PageEdits { redactions: Vec::new(), ..doc.edits.clone() };
+        let img = imaging::edit::apply_edits(&raw, &bare);
+        let words = imaging::ocr::words(&img, &languages)?;
+        let mut found = scannix_core::redact::suggest(&words, img.width(), img.height(), doc.edits.quarter_turns);
+        // Leave out what an existing box already covers.
+        found.retain(|f| {
+            !doc.edits.redactions.iter().any(|r| f.x >= r.x - 0.005 && f.y >= r.y - 0.005 && f.x + f.width <= r.x + r.width + 0.005 && f.y + f.height <= r.y + r.height + 0.005)
+        });
+        Ok(found)
+    })
+    .await
+}
+
+/// Preview of the file names an export would write, for the dialog.
+#[tauri::command]
+pub async fn export_plan(
+    state: State<'_, AppState>,
+    groups: Vec<GroupId>,
+    options: ExportOptions,
+    senders: std::collections::BTreeMap<String, String>,
+) -> CmdResult<Vec<PlannedName>> {
     let s = state.ctx.session.lock().await;
     let ext = match options.format {
         ExportFormat::Pdf => "pdf",
@@ -642,7 +682,15 @@ pub async fn export_plan(state: State<'_, AppState>, groups: Vec<GroupId>, optio
         ExportFormat::Webp => "webp",
         ExportFormat::Tiff => "tif",
     };
-    Ok(export::plan(&s, &groups, &options).into_iter().map(|f| format!("{}.{ext}", f.stem)).collect())
+    Ok(export::plan(&s, &groups, &options, &senders)
+        .into_iter()
+        .map(|f| PlannedName {
+            file: format!("{}.{ext}", f.stem),
+            unread: f.facts.is_some() && f.pages.iter().all(|p| p.ocr_text.is_none()),
+            sender: f.facts.as_ref().and_then(|x| x.sender.clone()),
+            sender_key: f.facts.and_then(|x| x.sender_key),
+        })
+        .collect())
 }
 
 /// Write the export. Progress arrives on `channel`; `cancel_export` stops it between pages.

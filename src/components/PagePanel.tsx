@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, Copy, Crop, Eye, FileText, Images, Loader2, RotateCcw, ScanText, SunMedium, Wand2, X } from "lucide-react";
+import { Check, Copy, Crop, Eye, EyeOff, FileText, Images, Loader2, PenLine, RotateCcw, ScanSearch, ScanText, SunMedium, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ItemKind } from "@/lib/bindings";
 import { fullEdits, isPristine, toneIsNeutral } from "@/lib/edits";
@@ -231,6 +231,85 @@ function ItemsCard() {
   );
 }
 
+const FOUND_LABEL: Record<string, string> = { bsn: "BSN", iban: "Bank number", email: "Email", phone: "Phone", birthDate: "Date of birth", manual: "Area" };
+
+/** Hide a part of the page in every export: found sensitive text, or boxes drawn by hand. */
+function RedactCard() {
+  const { doc, edits } = usePage();
+  const { ocr, redacting, setRedacting, findSensitive, redactFound, addRedactions, removeRedactions, skipFound, working, progress } = useApp();
+  const hint = useHint("redact", "left", !!doc);
+  if (!doc || !edits) return null;
+  const busy = !!working || !!progress;
+  const found = redactFound?.page === doc.id ? redactFound.items : [];
+  const n = edits.redactions.length;
+  const canFind = !!ocr?.languages.length;
+  return (
+    <Card
+      title="Black out"
+      icon={<EyeOff />}
+      action={
+        n > 0 ? (
+          <button type="button" className="text-[11.5px] text-muted-foreground hover:text-foreground" onClick={() => void removeRedactions("all")}>
+            Remove all
+          </button>
+        ) : undefined
+      }
+    >
+      {hint.bubble}
+      <div ref={hint.ref} className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          className={btn}
+          onClick={() => void findSensitive()}
+          disabled={busy || !canFind}
+          title={canFind ? "Look for a BSN, bank number, email address, phone number or date of birth" : "Needs Tesseract to read the page"}
+        >
+          <Spinner on={working === "redact-find"}>
+            <ScanSearch />
+          </Spinner>
+          Find sensitive text
+        </button>
+        <button type="button" className={cn(btn, redacting && "border-signal bg-signal-soft")} aria-pressed={redacting} onClick={() => setRedacting(!redacting)} disabled={busy}>
+          <PenLine /> {redacting ? "Drawing…" : "Draw boxes"}
+        </button>
+      </div>
+      {found.length > 0 && (
+        <div className="animate-rise grid gap-1.5 rounded-lg bg-signal-soft/60 p-2">
+          <ul className="grid gap-1">
+            {found.map((f) => (
+              <li key={f.id} className="flex items-center gap-2 text-[12px]">
+                <span className="w-24 shrink-0 text-muted-foreground">{FOUND_LABEL[f.kind]}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-[11.5px]" title={f.text ?? ""}>
+                  {f.text}
+                </span>
+                <button type="button" className="icon-btn size-6" title="Black this out" aria-label={`Black out ${FOUND_LABEL[f.kind]}`} onClick={() => void addRedactions([f])}>
+                  <Check className="size-3.5" />
+                </button>
+                <button type="button" className="icon-btn size-6" title="Leave it" aria-label={`Leave ${FOUND_LABEL[f.kind]} visible`} onClick={() => skipFound(f.id)}>
+                  <X className="size-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="h-7 rounded-md px-2 text-[12px] hover:bg-signal-soft" onClick={() => skipFound("all")}>
+              Leave all
+            </button>
+            <button type="button" className="h-7 rounded-md bg-primary px-2.5 text-[12px] font-medium text-primary-foreground" onClick={() => void addRedactions(found, found.length > 1 ? "Black out found text" : "Black out")}>
+              Black out {found.length > 1 ? `all ${found.length}` : "it"}
+            </button>
+          </div>
+        </div>
+      )}
+      <span className="text-[11.5px] leading-snug text-muted-foreground">
+        {n > 0
+          ? `${plural(n, "area")} blacked out. Exports have them painted over and leave them out of the searchable text; Undo still brings them back here.`
+          : "Painted over in every export and left out of the searchable text. The scan itself stays untouched."}
+      </span>
+    </Card>
+  );
+}
+
 function TextCard() {
   const { doc } = usePage();
   const { ocr, readText, turnUpright, working, progress, prefs, setPref } = useApp();
@@ -330,6 +409,7 @@ export function PagePanel() {
       <GeometryCard />
       <ToneCard />
       {!splitting && <ItemsCard />}
+      <RedactCard />
       <TextCard />
     </>
   );

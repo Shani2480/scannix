@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { FileDown, FolderOpen, Loader2 } from "lucide-react";
+import { FileDown, FolderOpen, Loader2, Pencil, Sparkles } from "lucide-react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import {
   commands,
@@ -7,11 +7,13 @@ import {
   type ExportMode,
   type ExportOptions,
   type PdfCompression,
+  type PlannedName,
 } from "@/lib/bindings";
 import { cn, plural } from "@/lib/utils";
 import { useApp } from "@/store";
 import { SegTrack, SettingRow, Slider, Switch } from "./controls";
 import { Modal } from "./Modal";
+import { useHint } from "./Hint";
 
 const TOKENS: [string, string][] = [
   ["{group}", "Document"],
@@ -20,6 +22,49 @@ const TOKENS: [string, string][] = [
   ["{index}", "Number"],
   ["{page}", "Page"],
 ];
+
+/** Tokens read from what's written on the pages. */
+const SMART_TOKENS: [string, string][] = [
+  ["{doc-date}", "Date on it"],
+  ["{sender}", "Sender"],
+  ["{kind}", "Kind"],
+];
+const SMART_NAME = "{doc-date} {sender} {kind}";
+const usesSmart = (t: string) => SMART_TOKENS.some(([k]) => t.includes(k));
+
+/** One file in the preview; with smart names, its sender can be corrected (and is remembered). */
+function PlannedRow({ n, onSender }: { n: PlannedName; onSender: (key: string, name: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState(n.sender ?? "");
+  return (
+    <li className="grid gap-1">
+      <span className="truncate" title={n.file}>
+        {n.file}
+      </span>
+      {n.senderKey && (
+        editing ? (
+          <form
+            className="flex items-center gap-1.5 font-sans"
+            onSubmit={(e) => {
+              e.preventDefault();
+              onSender(n.senderKey!, value);
+              setEditing(false);
+            }}
+          >
+            <input autoFocus className="field h-7 min-w-0 flex-1 py-0 text-[12px]" value={value} aria-label="Sender name" onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setEditing(false))} />
+            <button type="submit" className="h-7 rounded-md bg-primary px-2.5 text-[12px] font-medium text-primary-foreground">
+              Remember
+            </button>
+          </form>
+        ) : (
+          <button type="button" className="flex w-fit items-center gap-1 font-sans text-[11.5px] hover:text-foreground" onClick={() => (setValue(n.sender ?? ""), setEditing(true))}>
+            Sender: {n.sender} <Pencil className="size-3" aria-label="Correct the sender" />
+          </button>
+        )
+      )}
+    </li>
+  );
+}
 
 const PAGE_SIZES = [
   ["auto", "Same as the scan"],
@@ -63,13 +108,18 @@ export function ExportDialog() {
     cancelExport,
     exportGroups,
     ocr,
+    learnSender,
   } = useApp();
   const o = prefs.exportOptions;
   const set = (patch: Partial<ExportOptions>) =>
     setPref("exportOptions", { ...o, ...patch });
   const setPdf = (patch: Partial<ExportOptions["pdf"]>) =>
     set({ pdf: { ...o.pdf, ...patch } });
-  const [names, setNames] = useState<string[]>([]);
+  const [names, setNames] = useState<PlannedName[]>([]);
+  const smart = usesSmart(o.filenameTemplate);
+  const smartHint = useHint("smart-names", "top", exportOpen && !smart);
+  const unread = smart ? names.filter((n) => n.unread).length : 0;
+  const canRead = !!ocr?.languages.length;
   const [folder, setFolder] = useState<string | null>(prefs.exportFolder);
 
   const groups = useMemo(
@@ -97,14 +147,14 @@ export function ExportDialog() {
     let alive = true;
     const t = window.setTimeout(
       () =>
-        void commands.exportPlan(groups, o).then((n) => alive && setNames(n)),
+        void commands.exportPlan(groups, o, prefs.senders).then((n) => alive && setNames(n)),
       120,
     );
     return () => {
       alive = false;
       window.clearTimeout(t);
     };
-  }, [exportOpen, groups, o]);
+  }, [exportOpen, groups, o, prefs.senders]);
 
   const chooseFolder = async () => {
     const picked = await openDialog({
@@ -356,15 +406,45 @@ export function ExportDialog() {
                 </button>
               ))}
             </div>
+            <div ref={smartHint.ref} className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11.5px] text-muted-foreground">From the text:</span>
+              {SMART_TOKENS.map(([t, l]) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => insertToken(t)}
+                  className="rounded-full bg-detect/10 px-2.5 py-1 text-[11.5px] transition-colors hover:bg-signal-soft"
+                  title={`Add ${t}`}
+                >
+                  + {l}
+                </button>
+              ))}
+              {o.filenameTemplate !== SMART_NAME && (
+                <button
+                  type="button"
+                  onClick={() => set({ filenameTemplate: SMART_NAME })}
+                  className="flex items-center gap-1 rounded-full px-2 py-1 text-[11.5px] text-signal transition-colors hover:bg-signal-soft"
+                  title={SMART_NAME}
+                >
+                  <Sparkles className="size-3" /> Smart name
+                </button>
+              )}
+            </div>
+            {smartHint.bubble}
+            {smart && (unread > 0 || !canRead) && (
+              <p className="text-[11.5px] leading-snug text-muted-foreground">
+                {!canRead
+                  ? "Smart names read the pages with Tesseract, which isn't installed: they fall back to today's date and “Document”."
+                  : `${plural(unread, "file")} ${unread === 1 ? "has" : "have"} no read text yet: the pages are read during the export, so the names below can still change.`}
+              </p>
+            )}
             {names.length > 0 && (
               <ul
                 className="grid gap-0.5 rounded-lg bg-foreground/[0.03] px-2.5 py-2 font-mono text-[11.5px] text-muted-foreground"
                 aria-label="Files that will be written"
               >
-                {names.slice(0, 3).map((n, i) => (
-                  <li key={i} className="truncate" title={n}>
-                    {n}
-                  </li>
+                {names.slice(0, 3).map((n) => (
+                  <PlannedRow key={n.file + (n.sender ?? "")} n={n} onSender={learnSender} />
                 ))}
                 {names.length > 3 && (
                   <li className="font-sans">

@@ -75,6 +75,17 @@ impl Default for SaneDiscovery {
     }
 }
 
+/// SANE also lists webcams and video capture cards (its v4l backend); they aren't scanners.
+fn is_scanner(name: &str, kind: &str) -> bool {
+    // "net:host:v4l:/dev/video0" is a webcam shared by another computer's SANE.
+    let video_backend = name.split(':').any(|part| matches!(part.to_ascii_lowercase().as_str(), "v4l" | "v4l2" | "gphoto2" | "qcam" | "dc210" | "dc240" | "dc25" | "dmc"));
+    let kind = kind.to_ascii_lowercase();
+    !video_backend
+        && !kind.contains("video")
+        && !kind.contains("camera")
+        && !kind.contains("webcam")
+}
+
 fn info_for(name: &str, vendor: &str, model: &str) -> ScannerInfo {
     let vendor = vendor.trim();
     let model = model.trim();
@@ -113,8 +124,12 @@ fn list_devices() -> Result<Vec<ScannerInfo>> {
             break;
         }
         let d = unsafe { &*d };
-        out.push(info_for(&ffi::cstr(d.name), &ffi::cstr(d.vendor), &ffi::cstr(d.model)));
         i += 1;
+        let name = ffi::cstr(d.name);
+        if !is_scanner(&name, &ffi::cstr(d.kind)) {
+            continue;
+        }
+        out.push(info_for(&name, &ffi::cstr(d.vendor), &ffi::cstr(d.model)));
     }
     Ok(out)
 }
@@ -330,4 +345,19 @@ pub(crate) fn params(h: &OpenHandle) -> std::result::Result<Parameters, Status> 
     // SAFETY: valid handle; p is a properly laid out out-parameter.
     let s = unsafe { (h.lib.get_parameters)(h.raw, &mut p) };
     if s == ffi::STATUS_GOOD { Ok(p) } else { Err(s) }
+}
+
+#[cfg(test)]
+mod device_filter_tests {
+    use super::is_scanner;
+
+    #[test]
+    fn webcams_and_cameras_are_left_out() {
+        assert!(!is_scanner("v4l:/dev/video0", "virtual device"));
+        assert!(!is_scanner("gphoto2:usb", "still camera"));
+        assert!(!is_scanner("net:host:v4l:/dev/video2", "virtual device"));
+        assert!(is_scanner("pixma:04A91912", "multi-function peripheral"));
+        assert!(is_scanner("airscan:e0:Office scanner", "eSCL network scanner"));
+        assert!(is_scanner("test:0", "virtual device"));
+    }
 }

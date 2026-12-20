@@ -89,8 +89,13 @@ export const commands = {
 	autoOrient: (pages: string[], options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("auto_orient", { pages }, options),
 	/** Where exports go when no folder was chosen yet: the user's Documents folder. */
 	defaultExportFolder: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("default_export_folder", undefined, options),
-	/** Preview of the file names an export would write (first few), for the dialog. */
-	exportPlan: (groups: string[], options: ExportOptions, _options?: InvokeOptions) => __TAURI_INVOKE<string[]>("export_plan", { groups, options }, _options),
+	/** Preview of the file names an export would write, for the dialog. */
+	exportPlan: (groups: string[], options: ExportOptions, senders: { [key in string]: string }, _options?: InvokeOptions) => __TAURI_INVOKE<PlannedName[]>("export_plan", { groups, options, senders }, _options),
+	/**
+	 * Look for sensitive text (BSN, IBAN, email, phone, date of birth) on a page as shown, and
+	 * suggest boxes to black out. Nothing changes until the user accepts them.
+	 */
+	suggestRedactions: (page: string, languages: string, options?: InvokeOptions) => __TAURI_INVOKE<Redaction[]>("suggest_redactions", { page, languages }, options),
 	/** Write the export. Progress arrives on `channel`; `cancel_export` stops it between pages. */
 	startExport: (request: ExportRequest, channel: Channel<ExportEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ExportSummary>("start_export", { request, channel }, options),
 	cancelExport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_export", undefined, options),
@@ -280,6 +285,8 @@ export type ExportRequest = {
 	folder: string,
 	/**  Tesseract language for a PDF text layer. */
 	ocrLanguage?: string | null,
+	/**  Sender names the user corrected, by what they were recognised by (smart names). */
+	senders?: { [key in string]: string },
 };
 
 /**  The files written. */
@@ -372,6 +379,8 @@ export type PageEdits = {
 	revive?: number | null,
 	/**  Clean a document page: flat white paper, crisp text, no shadows or show-through. */
 	cleanDocument?: boolean,
+	/**  Areas blacked out, painted over the pixels of everything shown and exported. */
+	redactions?: Redaction[],
 };
 
 /**  Where a page came from. */
@@ -395,6 +404,16 @@ export type PdfOptions = {
 	bookmarksPerGroup: boolean,
 };
 
+/**  One file an export would write, for the dialog's preview. */
+export type PlannedName = {
+	file: string,
+	/**  The sender smart names found, and what it was recognised by (to remember a correction). */
+	sender?: string | null,
+	senderKey?: string | null,
+	/**  None of the file's pages has recognised text yet (smart names read it at export). */
+	unread: boolean,
+};
+
 export type Point = {
 	x: number | null,
 	y: number | null,
@@ -416,6 +435,28 @@ export type Preview = {
 	 *  top-left. Empty when there is one page or nothing on the glass.
 	 */
 	items: DetectedRegion[],
+};
+
+/**  Why an area is blacked out. */
+export type RedactKind = "manual" | 
+/**  Dutch citizen service number (BSN), checked with the 11-test. */
+"bsn" | 
+/**  Bank account number, checked with its mod-97 checksum. */
+"iban" | "email" | "phone" | "birthDate";
+
+/**
+ *  A blacked-out area, as fractions (0–1) of the straightened and cropped page before
+ *  quarter turns (so turning the page keeps it in place).
+ */
+export type Redaction = {
+	id: string,
+	x: number | null,
+	y: number | null,
+	width: number | null,
+	height: number | null,
+	kind: RedactKind,
+	/**  What was found there (for suggestions); never exported. */
+	text?: string | null,
 };
 
 /**  A scanner added by address. */

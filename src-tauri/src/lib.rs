@@ -66,6 +66,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::auto_orient,
         commands::default_export_folder,
         commands::export_plan,
+        commands::suggest_redactions,
         commands::start_export,
         commands::cancel_export,
     ])

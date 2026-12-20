@@ -1,4 +1,4 @@
-import type { CropRect, DetectedRegion, PageEdits, Point } from "@/lib/bindings";
+import type { CropRect, DetectedRegion, PageEdits, Point, Redaction } from "@/lib/bindings";
 
 /** Edits with every optional field filled in. */
 export interface Edits {
@@ -13,6 +13,8 @@ export interface Edits {
   revive: number;
   /** Clean document: flat white paper, crisp text. */
   cleanDocument: boolean;
+  /** Blacked-out areas (fractions of the page before quarter turns). */
+  redactions: Redaction[];
 }
 
 export interface Rect {
@@ -34,6 +36,7 @@ export function fullEdits(e: Partial<PageEdits>): Edits {
     whiten: !!e.whiten,
     revive: e.revive ?? 0,
     cleanDocument: !!e.cleanDocument,
+    redactions: e.redactions ?? [],
   };
 }
 
@@ -43,7 +46,7 @@ export const toPageEdits = (e: Edits): PageEdits => ({ ...e, crop: e.crop as Cro
 export const toneIsNeutral = (e: Edits) => Math.abs(e.brightness) < 1e-3 && Math.abs(e.contrast) < 1e-3 && Math.abs(e.gamma - 1) < 1e-3 && !e.whiten && e.revive < 1e-3 && !e.cleanDocument;
 
 /** Nothing but quarter turns. */
-export const isPristine = (e: Edits) => toneIsNeutral(e) && Math.abs(e.deskewDeg) < 0.01 && !e.crop;
+export const isPristine = (e: Edits) => toneIsNeutral(e) && Math.abs(e.deskewDeg) < 0.01 && !e.crop && !e.redactions.length;
 
 /** A short, stable key for an image URL: changes whenever the edits do. */
 export function editsKey(e: Partial<PageEdits>): string {
@@ -52,6 +55,9 @@ export function editsKey(e: Partial<PageEdits>): string {
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   return (h >>> 0).toString(36);
 }
+
+/** A black box's area (fractions of the page before quarter turns). */
+export const boxOf = (r: Redaction): Rect => ({ x: r.x ?? 0, y: r.y ?? 0, width: r.width ?? 0, height: r.height ?? 0 });
 
 /** A crop given on the straightened page, as seen after `turns` clockwise quarter turns. */
 export function cropToShown(c: Rect, turns: number): Rect {

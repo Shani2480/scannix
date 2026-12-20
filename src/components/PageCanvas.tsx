@@ -3,8 +3,8 @@ import { Group, Image as KImage, Layer, Rect, Stage } from "react-konva";
 import type Konva from "konva";
 import { Check, Maximize, Minus, Plus, RotateCcw, RotateCw, Ruler, ScanLine, X } from "lucide-react";
 import { pageUrl, plural } from "@/lib/utils";
-import { cropToShown, editsKey, fullEdits, type Rect as FRect } from "@/lib/edits";
-import { CropOverlay, SplitOverlay } from "./CanvasOverlays";
+import { boxOf, cropFromShown, cropToShown, editsKey, fullEdits, type Rect as FRect } from "@/lib/edits";
+import { CropOverlay, RedactOverlay, SplitOverlay } from "./CanvasOverlays";
 import { Rulers } from "./Rulers";
 import { useApp } from "@/store";
 import { PreviewCanvas } from "./PreviewCanvas";
@@ -85,6 +85,7 @@ function EmptyState() {
 
 export function PageCanvas() {
   const { session, selectedPage, preview, previewOpen, rotate, draft, cropping, comparing, split, setCropping, commitCrop, cancelSplit, updateItem, setComparing, prefs, setPref, applySplit, working } = useApp();
+  const { redacting, redactFound, setRedacting, addRedactions, removeRedactions } = useApp();
   const scanning = useApp((s) => !!s.progress);
   const page = session?.pages.find((p) => p.id === selectedPage) ?? null;
   const splitting = !!page && split?.page === page.id && !cropping && !comparing;
@@ -143,6 +144,7 @@ export function PageCanvas() {
       else if (cropping && e.key === "Enter") (e.preventDefault(), void commitCrop(cropDraft.current));
       else if (cropping && e.key === "Escape") setCropping(false);
       else if (splitting && e.key === "Escape") cancelSplit();
+      else if (redacting && (e.key === "Escape" || e.key === "Enter")) setRedacting(false);
     };
     const onUp = (e: KeyboardEvent) => {
       if (e.key === " ") setSpace(false);
@@ -164,6 +166,10 @@ export function PageCanvas() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cropping, page?.id]);
   const imgReady = !!img && loaded?.meta.mode === mode;
+  // Black boxes and found text, on the page as shown.
+  const turns = committed?.quarterTurns ?? 0;
+  const found = page && redactFound?.page === page.id ? redactFound.items : [];
+  const showRedact = mode === "view" && !draft && (redacting || found.length > 0 || (committed?.redactions.length ?? 0) > 0);
 
   const rotateHint = useHint("rotate", "top", !!page);
 
@@ -180,7 +186,7 @@ export function PageCanvas() {
           ref={stage}
           width={w}
           height={h}
-          draggable={space || (!cropping && !splitting)}
+          draggable={space || (!cropping && !splitting && !redacting)}
           x={view.x}
           y={view.y}
           scaleX={view.scale}
@@ -197,6 +203,21 @@ export function PageCanvas() {
               </Group>
             )}
           </Layer>
+          {imgReady && img && showRedact && committed && (
+            <Layer listening={!space}>
+              <RedactOverlay
+                w={img.width}
+                h={img.height}
+                scale={view.scale}
+                drawing={redacting}
+                boxes={committed.redactions.map((r) => ({ id: r.id, r: cropToShown(boxOf(r), turns) }))}
+                found={found.map((f) => ({ id: f.id, r: cropToShown(boxOf(f), turns), kind: f.kind }))}
+                onDraw={(r) => void addRedactions([{ id: crypto.randomUUID(), ...cropFromShown(r, turns), kind: "manual", text: null }])}
+                onRemove={(id) => void removeRedactions([id])}
+                onAccept={(id) => void addRedactions(found.filter((f) => f.id === id))}
+              />
+            </Layer>
+          )}
           {imgReady && img && (cropping || splitting) && (
             <Layer listening={!space}>
               {cropping && cropStart && (
@@ -219,6 +240,15 @@ export function PageCanvas() {
           </button>
           <button type="button" disabled={!!working} className="flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 font-medium text-primary-foreground disabled:opacity-60" onClick={() => void applySplit()}>
             <Check className="size-3.5" /> Split into {plural(split.items.length, "page")}
+          </button>
+        </div>
+      )}
+      {page && redacting && !comparing && !cropping && (
+        <div className="animate-rise frost-float absolute bottom-[68px] left-1/2 flex -translate-x-1/2 items-center gap-2 px-3 py-1.5 text-[12.5px] whitespace-nowrap">
+          <span className="size-2 rounded-[2px] bg-foreground" aria-hidden />
+          <span className="pr-1">Drag over what to hide · click a box to take it away</span>
+          <button type="button" className="flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 font-medium text-primary-foreground" onClick={() => setRedacting(false)}>
+            <Check className="size-3.5" /> Done <kbd className="ml-0.5 font-mono text-[10.5px] opacity-80">↵</kbd>
           </button>
         </div>
       )}

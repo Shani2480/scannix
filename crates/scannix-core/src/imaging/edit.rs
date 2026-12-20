@@ -95,6 +95,8 @@ pub fn apply_edits(raw: &DynamicImage, e: &PageEdits) -> DynamicImage {
         super::clean::revive(&mut img, e.revive);
     }
     tone(&mut img, e);
+    // Last before turning, so nothing (tone, clean-up) can lift ink back out of a black box.
+    crate::redact::paint(&mut img, &e.redactions);
     let out = DynamicImage::ImageRgb8(img);
     match e.quarter_turns % 4 {
         1 => out.rotate90(),

@@ -80,6 +80,8 @@ pub struct Word {
     pub top: u32,
     pub width: u32,
     pub height: u32,
+    /// Words with the same number are on one line (block, paragraph and line together).
+    pub line: u32,
 }
 
 /// Words and where they are, for a searchable text layer.
@@ -101,7 +103,8 @@ fn parse_tsv(tsv: &str) -> Vec<Word> {
                 return None;
             }
             let n = |i: usize| f[i].parse::<u32>().ok();
-            Some(Word { text, left: n(6)?, top: n(7)?, width: n(8)?, height: n(9)? })
+            let line = n(2)?.wrapping_mul(1_000_000).wrapping_add(n(3)?.wrapping_mul(1000)).wrapping_add(n(4)?);
+            Some(Word { text, left: n(6)?, top: n(7)?, width: n(8)?, height: n(9)?, line })
         })
         .collect()
 }
@@ -133,7 +136,7 @@ mod tests {
                    5\t1\t1\t1\t1\t2\t140\t20\t60\t30\t91\t 42 \n";
         let w = parse_tsv(tsv);
         assert_eq!(w.len(), 2);
-        assert_eq!(w[0], Word { text: "Invoice".into(), left: 10, top: 20, width: 120, height: 30 });
+        assert_eq!(w[0], Word { text: "Invoice".into(), left: 10, top: 20, width: 120, height: 30, line: w[0].line });
         assert_eq!(w[1].text, "42");
     }
 

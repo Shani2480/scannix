@@ -209,7 +209,7 @@ mod tests {
     fn writes_a_pdf_with_every_compression() {
         for c in [PdfCompression::Jpeg, PdfCompression::Lossless, PdfCompression::Ccitt] {
             let image = encode(&sample(), false, c, 80).unwrap();
-            let words = vec![Word { text: "Total €".into(), left: 8, top: 12, width: 40, height: 10 }];
+            let words = vec![Word { text: "Total €".into(), left: 8, top: 12, width: 40, height: 10, line: 1 }];
             let pages = vec![PdfPage { image, size_pt: (200.0, 125.0), words }, PdfPage { image: encode(&sample(), true, c, 80).unwrap(), size_pt: (200.0, 125.0), words: vec![] }];
             let bytes = write(&pages, &[("Receipts".into(), 0), ("Letters".into(), 1)], "Scans", "Scannix test");
             let text = String::from_utf8_lossy(&bytes);
