@@ -19,6 +19,7 @@ export const HINTS = [
   { id: "manual-duplex", text: "Two-sided pages on a one-sided feeder: scan the fronts, turn the stack, scan the backs." },
   { id: "drag-pages", text: "Drag pages to reorder them or move them to another document. Alt + arrow keys work too." },
   { id: "find-items", text: "Several photos on the glass? Scannix finds each one and splits them into separate pages." },
+  { id: "dust-scratches", text: "Dust & scratches finds specks, hairs and scratches on an old photo and fills them in. Touch up what it missed with a brush." },
   { id: "revive", text: "Revive colour brings an old, faded photo back to the colours it had when it was new." },
   { id: "clean-document", text: "Paper: Clean makes an old or stained page look freshly printed." },
   { id: "duplicates", text: "A sheet that went through the feeder twice is set aside here instead of ending up in your document." },

@@ -142,5 +142,12 @@ debug builds with `SCANNIX_DEMO`).
   - I27 SOAP requests go only to the scanner's own address (metadata services on other hosts are ignored), without proxy or redirects, with capped answers. Enforced: `wsd.rs` `scan_service`, `client`, `soap`.
 - sinks: a scan of the chosen scanner (as if Scan were clicked); the computer's short host name is sent to the scanner as the destination name.
 
+### S9 Dust & scratch brush (0.10.0)
+- paths: `crates/scannix-core/src/imaging/restore.rs`, `crates/scannix-core/src/session.rs` (`restore_mask_png`), `src-tauri/src/images.rs` (`mask`)
+- reached by: the user's own edits; a session file on disk
+- invariants:
+  - I28 Brush strokes are bounded whatever the session file holds: the newest 500 strokes, 4000 points each, radius at most 10 % of the page, non-finite numbers dropped; the mask is computed at view size, never on the full scan in the app. Enforced: `restore.rs` `find_mask`, `paint_stroke`.
+- sinks: pixels of the shown and exported page; the scan itself is never changed.
+
 ## Global invariants
 - G1 Nothing leaves the computer except requests to scanners the user uses and the update check. Enforced: no other network client in the code.

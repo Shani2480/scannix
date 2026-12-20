@@ -1,4 +1,4 @@
-import type { CropRect, DetectedRegion, PageEdits, Point, Redaction } from "@/lib/bindings";
+import type { CropRect, DetectedRegion, MaskStroke, PageEdits, Point, Redaction } from "@/lib/bindings";
 
 /** Edits with every optional field filled in. */
 export interface Edits {
@@ -15,6 +15,10 @@ export interface Edits {
   cleanDocument: boolean;
   /** Blacked-out areas (fractions of the page before quarter turns). */
   redactions: Redaction[];
+  /** Dust & scratch removal, 0 (off) … 1. */
+  restore: number;
+  /** Brush corrections to what gets fixed. */
+  restoreStrokes: MaskStroke[];
 }
 
 export interface Rect {
@@ -37,6 +41,8 @@ export function fullEdits(e: Partial<PageEdits>): Edits {
     revive: e.revive ?? 0,
     cleanDocument: !!e.cleanDocument,
     redactions: e.redactions ?? [],
+    restore: e.restore ?? 0,
+    restoreStrokes: e.restoreStrokes ?? [],
   };
 }
 
@@ -46,7 +52,16 @@ export const toPageEdits = (e: Edits): PageEdits => ({ ...e, crop: e.crop as Cro
 export const toneIsNeutral = (e: Edits) => Math.abs(e.brightness) < 1e-3 && Math.abs(e.contrast) < 1e-3 && Math.abs(e.gamma - 1) < 1e-3 && !e.whiten && e.revive < 1e-3 && !e.cleanDocument;
 
 /** Nothing but quarter turns. */
-export const isPristine = (e: Edits) => toneIsNeutral(e) && Math.abs(e.deskewDeg) < 0.01 && !e.crop && !e.redactions.length;
+export const isPristine = (e: Edits) => toneIsNeutral(e) && Math.abs(e.deskewDeg) < 0.01 && !e.crop && !e.redactions.length && !restoreIsOn(e);
+
+/** Dust & scratch removal does something. */
+export const restoreIsOn = (e: Edits) => e.restore > 1e-3 || e.restoreStrokes.length > 0;
+
+/** A point on the page as shown (after `turns` quarter turns), on the page before them. */
+export const pointFromShown = (x: number, y: number, turns: number) => {
+  const r = cropFromShown({ x, y, width: 0, height: 0 }, turns);
+  return { x: r.x, y: r.y };
+};
 
 /** A short, stable key for an image URL: changes whenever the edits do. */
 export function editsKey(e: Partial<PageEdits>): string {

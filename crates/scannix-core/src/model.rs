@@ -326,6 +326,22 @@ model! {
         /// Areas blacked out, painted over the pixels of everything shown and exported.
         #[serde(default)]
         pub redactions: Vec<Redaction>,
+        /// Dust & scratch removal: how hard to look, 0 (off) … 1.
+        #[serde(default)]
+        pub restore: f32,
+        /// Brush corrections to what dust & scratch removal fixes.
+        #[serde(default)]
+        pub restore_strokes: Vec<MaskStroke>,
+    }
+
+    /// A brush stroke on the page (straightened and cropped, before quarter turns).
+    pub struct MaskStroke {
+        /// x, y, x, y … as fractions of the page.
+        pub points: Vec<f32>,
+        /// As a fraction of the page's shorter side.
+        pub radius: f32,
+        /// Takes away from what gets fixed, instead of adding.
+        pub erase: bool,
     }
 
     /// A blacked-out area, as fractions (0–1) of the straightened and cropped page before
@@ -421,7 +437,7 @@ model! {
 
 impl Default for PageEdits {
     fn default() -> Self {
-        Self { quarter_turns: 0, deskew_deg: 0.0, crop: None, brightness: 0.0, contrast: 0.0, gamma: 1.0, whiten: false, revive: 0.0, clean_document: false, redactions: Vec::new() }
+        Self { quarter_turns: 0, deskew_deg: 0.0, crop: None, brightness: 0.0, contrast: 0.0, gamma: 1.0, whiten: false, revive: 0.0, clean_document: false, redactions: Vec::new(), restore: 0.0, restore_strokes: Vec::new() }
     }
 }
 

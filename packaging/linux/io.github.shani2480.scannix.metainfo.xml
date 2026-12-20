@@ -34,6 +34,9 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.10.0" date="2026-12-20">
+      <description><p>Dust and scratch removal for old photos, with a brush to touch up what it finds.</p></description>
+    </release>
     <release version="0.9.1" date="2026-12-20">
       <description><p>The Scan button of network scanners (WS-Scan) can scan into Scannix.</p></description>
     </release>

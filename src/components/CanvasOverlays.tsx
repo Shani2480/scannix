@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Group, Rect, Shape, Text, Transformer } from "react-konva";
+import { Circle, Group, Image as KImage, Line, Rect, Shape, Text, Transformer } from "react-konva";
 import type Konva from "konva";
 import type { DetectedRegion, PageDocument } from "@/lib/bindings";
 import { boxCorners, rawToShown, regionToBox, shownToRaw, type Box, type Rect as FRect } from "@/lib/edits";
@@ -346,6 +346,77 @@ export function RedactOverlay({
           listening={false}
         />
       )}
+    </Group>
+  );
+}
+
+/** Dust & scratch brush: what gets fixed shows in orange; paint to add, or erase to keep. */
+export function RestoreOverlay({
+  w,
+  h,
+  scale,
+  mask,
+  erase,
+  size,
+  onStroke,
+}: {
+  w: number;
+  h: number;
+  scale: number;
+  mask: HTMLImageElement | null;
+  erase: boolean;
+  /** Brush radius as a fraction of the page's shorter side. */
+  size: number;
+  onStroke: (points: number[]) => void;
+}) {
+  const colours = useCanvasColours();
+  const [pts, setPts] = useState<number[] | null>(null);
+  const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
+  const r = size * Math.min(w, h);
+  const at = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    const p = e.target.getStage()?.getRelativePointerPosition();
+    return p ? { x: Math.max(0, Math.min(w, p.x)), y: Math.max(0, Math.min(h, p.y)) } : null;
+  };
+  const stroke = erase ? "rgba(255,255,255,0.55)" : "rgba(255,98,0,0.6)";
+  return (
+    <Group>
+      {mask && <KImage image={mask} width={w} height={h} listening={false} opacity={0.85} />}
+      {pts && <Line points={pts} stroke={stroke} strokeWidth={r * 2} lineCap="round" lineJoin="round" listening={false} />}
+      {hover && <Circle x={hover.x} y={hover.y} radius={r} stroke={erase ? colours.ink : colours.signal} strokeWidth={1.5 / scale} dash={erase ? [4 / scale, 3 / scale] : undefined} listening={false} />}
+      <Rect
+        width={w}
+        height={h}
+        onMouseEnter={(e) => {
+          const el = e.target.getStage()?.container();
+          if (el) el.style.cursor = "none";
+        }}
+        onMouseLeave={(e) => {
+          const el = e.target.getStage()?.container();
+          if (el) el.style.cursor = "";
+          setHover(null);
+        }}
+        onMouseDown={(e) => {
+          e.cancelBubble = true;
+          const p = at(e);
+          if (p) setPts([p.x, p.y, p.x + 0.01, p.y]);
+        }}
+        onMouseMove={(e) => {
+          const p = at(e);
+          if (!p) return;
+          setHover(p);
+          if (pts) {
+            const [lx, ly] = pts.slice(-2);
+            // A point every few screen pixels is plenty.
+            if (Math.hypot(p.x - lx, p.y - ly) * scale > 3) setPts([...pts, p.x, p.y]);
+          }
+        }}
+        onMouseUp={() => {
+          if (!pts) return;
+          const norm = pts.map((v, i) => (i % 2 ? v / h : v / w));
+          setPts(null);
+          onStroke(norm);
+        }}
+      />
     </Group>
   );
 }

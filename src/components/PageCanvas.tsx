@@ -2,9 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { Group, Image as KImage, Layer, Rect, Stage } from "react-konva";
 import type Konva from "konva";
 import { Check, Maximize, Minus, Plus, RotateCcw, RotateCw, Ruler, ScanLine, X } from "lucide-react";
-import { pageUrl, plural } from "@/lib/utils";
-import { boxOf, cropFromShown, cropToShown, editsKey, fullEdits, type Rect as FRect } from "@/lib/edits";
-import { CropOverlay, RedactOverlay, SplitOverlay } from "./CanvasOverlays";
+import { cn, pageUrl, plural } from "@/lib/utils";
+import { boxOf, cropFromShown, cropToShown, editsKey, fullEdits, pointFromShown, type Rect as FRect } from "@/lib/edits";
+import { CropOverlay, RedactOverlay, RestoreOverlay, SplitOverlay } from "./CanvasOverlays";
 import { Rulers } from "./Rulers";
 import { useApp } from "@/store";
 import { PreviewCanvas } from "./PreviewCanvas";
@@ -86,6 +86,7 @@ function EmptyState() {
 export function PageCanvas() {
   const { session, selectedPage, preview, previewOpen, rotate, draft, cropping, comparing, split, setCropping, commitCrop, cancelSplit, updateItem, setComparing, prefs, setPref, applySplit, working } = useApp();
   const { redacting, redactFound, setRedacting, addRedactions, removeRedactions } = useApp();
+  const { restoring, restoreBrush, setRestoring, setRestoreBrush, addRestoreStroke } = useApp();
   const scanning = useApp((s) => !!s.progress);
   const page = session?.pages.find((p) => p.id === selectedPage) ?? null;
   const splitting = !!page && split?.page === page.id && !cropping && !comparing;
@@ -145,6 +146,10 @@ export function PageCanvas() {
       else if (cropping && e.key === "Escape") setCropping(false);
       else if (splitting && e.key === "Escape") cancelSplit();
       else if (redacting && (e.key === "Escape" || e.key === "Enter")) setRedacting(false);
+      else if (restoring && (e.key === "Escape" || e.key === "Enter")) setRestoring(false);
+      else if (restoring && (e.key === "e" || e.key === "E")) setRestoreBrush({ erase: !restoreBrush.erase });
+      else if (restoring && e.key === "[") setRestoreBrush({ size: Math.max(0.004, restoreBrush.size / 1.3) });
+      else if (restoring && e.key === "]") setRestoreBrush({ size: Math.min(0.06, restoreBrush.size * 1.3) });
     };
     const onUp = (e: KeyboardEvent) => {
       if (e.key === " ") setSpace(false);
@@ -173,6 +178,20 @@ export function PageCanvas() {
 
   const rotateHint = useHint("rotate", "top", !!page);
 
+  // What dust & scratch removal fixes, shown while the brush is out.
+  const maskUrl = page && restoring && mode === "view" ? pageUrl(page.id, "mask", editsKey(page.edits)) : null;
+  const [mask, setMask] = useState<HTMLImageElement | null>(null);
+  useEffect(() => {
+    if (!maskUrl) return setMask(null);
+    const im = new window.Image();
+    let live = true;
+    im.onload = () => live && setMask(im);
+    im.src = maskUrl;
+    return () => {
+      live = false;
+    };
+  }, [maskUrl]);
+
   // 100 % = the page at its real size on a 96 dpi screen.
   const shownWidthInches = page ? (page.edits.quarterTurns % 2 ? page.heightPx : page.widthPx) / page.dpi : 1;
   const zoomPct = img ? Math.round(((view.scale * img.width) / (shownWidthInches * 96)) * 100) : 100;
@@ -186,7 +205,7 @@ export function PageCanvas() {
           ref={stage}
           width={w}
           height={h}
-          draggable={space || (!cropping && !splitting && !redacting)}
+          draggable={space || (!cropping && !splitting && !redacting && !restoring)}
           x={view.x}
           y={view.y}
           scaleX={view.scale}
@@ -215,6 +234,26 @@ export function PageCanvas() {
                 onDraw={(r) => void addRedactions([{ id: crypto.randomUUID(), ...cropFromShown(r, turns), kind: "manual", text: null }])}
                 onRemove={(id) => void removeRedactions([id])}
                 onAccept={(id) => void addRedactions(found.filter((f) => f.id === id))}
+              />
+            </Layer>
+          )}
+          {imgReady && img && restoring && !draft && committed && (
+            <Layer listening={!space}>
+              <RestoreOverlay
+                w={img.width}
+                h={img.height}
+                scale={view.scale}
+                mask={mask}
+                erase={restoreBrush.erase}
+                size={restoreBrush.size}
+                onStroke={(pts) => {
+                  const points: number[] = [];
+                  for (let i = 0; i + 1 < pts.length; i += 2) {
+                    const p = pointFromShown(pts[i], pts[i + 1], turns);
+                    points.push(p.x, p.y);
+                  }
+                  void addRestoreStroke({ points, radius: restoreBrush.size, erase: restoreBrush.erase });
+                }}
               />
             </Layer>
           )}
@@ -248,6 +287,36 @@ export function PageCanvas() {
           <span className="size-2 rounded-[2px] bg-foreground" aria-hidden />
           <span className="pr-1">Drag over what to hide · click a box to take it away</span>
           <button type="button" className="flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 font-medium text-primary-foreground" onClick={() => setRedacting(false)}>
+            <Check className="size-3.5" /> Done <kbd className="ml-0.5 font-mono text-[10.5px] opacity-80">↵</kbd>
+          </button>
+        </div>
+      )}
+      {page && restoring && !comparing && !cropping && (
+        <div className="animate-rise frost-float absolute bottom-[68px] left-1/2 flex -translate-x-1/2 items-center gap-1.5 px-2.5 py-1.5 text-[12.5px] whitespace-nowrap">
+          <span className="size-2 rounded-full bg-signal" aria-hidden />
+          <span className="px-1 text-muted-foreground">Orange gets fixed</span>
+          <div role="radiogroup" aria-label="Brush" className="flex rounded-lg bg-[var(--hairline)] p-0.5">
+            {([false, true] as const).map((erase) => (
+              <button
+                key={String(erase)}
+                type="button"
+                role="radio"
+                aria-checked={restoreBrush.erase === erase}
+                title={erase ? "Paint over what should stay as scanned (E)" : "Paint over a speck or scratch that was missed (E)"}
+                className={cn("h-6 rounded-md px-2 text-[12px] transition-colors", restoreBrush.erase === erase ? "bg-[var(--surface-raised,var(--card))] font-medium shadow-sm" : "text-muted-foreground hover:text-foreground")}
+                onClick={() => setRestoreBrush({ erase })}
+              >
+                {erase ? "Keep" : "Fix"}
+              </button>
+            ))}
+          </div>
+          <label className="flex items-center gap-1.5 px-1 text-muted-foreground" title="Brush size ([ and ])">
+            <span className="sr-only">Brush size</span>
+            <span className="size-1.5 rounded-full bg-current" aria-hidden />
+            <input type="range" min={0.004} max={0.06} step={0.002} value={restoreBrush.size} onChange={(e) => setRestoreBrush({ size: Number(e.target.value) })} className="restore-size w-20 accent-[var(--signal)]" aria-label="Brush size" />
+            <span className="size-3 rounded-full bg-current" aria-hidden />
+          </label>
+          <button type="button" className="flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 font-medium text-primary-foreground" onClick={() => setRestoring(false)}>
             <Check className="size-3.5" /> Done <kbd className="ml-0.5 font-mono text-[10.5px] opacity-80">↵</kbd>
           </button>
         </div>

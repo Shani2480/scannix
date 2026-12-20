@@ -30,6 +30,7 @@ import {
   type ScannerStatus,
   type Session,
   type WorkflowPreset,
+  MaskStroke,
 } from "@/lib/bindings";
 import { newerThan, plural } from "@/lib/utils";
 import { cropFromShown, fullEdits, toPageEdits, type Edits, type Rect } from "@/lib/edits";
@@ -238,6 +239,9 @@ interface AppStore {
   cropping: boolean;
   /** Drawing black boxes on the page. */
   redacting: boolean;
+  /** The dust & scratch brush is out. */
+  restoring: boolean;
+  restoreBrush: { erase: boolean; size: number };
   /** Sensitive text found on the selected page, waiting to be blacked out or skipped. */
   redactFound: { page: string; items: Redaction[] } | null;
   /** The canvas shows the scan as it came (held down). */
@@ -307,6 +311,9 @@ interface AppStore {
   straighten: () => Promise<void>;
   setCropping: (on: boolean) => void;
   setRedacting: (on: boolean) => void;
+  setRestoring: (on: boolean) => void;
+  setRestoreBrush: (b: Partial<{ erase: boolean; size: number }>) => void;
+  addRestoreStroke: (s: MaskStroke) => Promise<void>;
   /** Look for BSN, IBAN, email, phone numbers and dates of birth on the selected page. */
   findSensitive: () => Promise<void>;
   /** Black out areas on the selected page (one Undo step). */
@@ -551,6 +558,8 @@ export const useApp = create<AppStore>((set, get) => {
     split: null,
     cropping: false,
     redacting: false,
+    restoring: false,
+    restoreBrush: { erase: false, size: 0.012 },
     redactFound: null,
     comparing: false,
     working: null,
@@ -796,7 +805,7 @@ export const useApp = create<AppStore>((set, get) => {
     selectPage: (id) =>
       set((s) => ({
         ...(id ? { selectedPage: id, previewOpen: false } : { selectedPage: id }),
-        ...(id !== s.selectedPage ? { cropping: false, comparing: false, redacting: false, split: s.split?.page === id ? s.split : null } : {}),
+        ...(id !== s.selectedPage ? { cropping: false, comparing: false, redacting: false, restoring: false, split: s.split?.page === id ? s.split : null } : {}),
       })),
 
     scan: async () => {
@@ -1000,9 +1009,20 @@ export const useApp = create<AppStore>((set, get) => {
       if (ok && JSON.stringify(before) === JSON.stringify(after)) toast("This page already looks straight");
     },
 
-    setCropping: (on) => set({ cropping: on, comparing: false, redacting: false, split: on ? null : get().split }),
+    setCropping: (on) => set({ cropping: on, comparing: false, redacting: false, restoring: false, split: on ? null : get().split }),
 
-    setRedacting: (on) => set({ redacting: on, cropping: false, comparing: false, split: on ? null : get().split }),
+    setRedacting: (on) => set({ redacting: on, restoring: false, cropping: false, comparing: false, split: on ? null : get().split }),
+    setRestoring: (on) => set({ restoring: on, redacting: false, cropping: false, comparing: false, split: on ? null : get().split }),
+    setRestoreBrush: (b) => set({ restoreBrush: { ...get().restoreBrush, ...b } }),
+    addRestoreStroke: async (stroke) => {
+      const { session, selectedPage: page } = get();
+      const doc = session?.pages.find((p) => p.id === page);
+      if (!doc || !page) return;
+      const e = fullEdits(doc.edits);
+      window.clearTimeout(draftTimer);
+      set({ draft: null });
+      await get().edit(() => commands.setPageEdits(page, toPageEdits({ ...e, restoreStrokes: [...e.restoreStrokes, stroke] }), stroke.erase ? "Keep as scanned" : "Fix by hand"));
+    },
 
     findSensitive: async () => {
       const { selectedPage: page, ocr, prefs } = get();
@@ -1131,7 +1151,7 @@ export const useApp = create<AppStore>((set, get) => {
 
     setExportOpen: (open) => set({ exportOpen: open }),
 
-    setLibraryOpen: (open) => set({ libraryOpen: open, cropping: false, redacting: false, comparing: false }),
+    setLibraryOpen: (open) => set({ libraryOpen: open, cropping: false, redacting: false, restoring: false, comparing: false }),
 
     syncButtons: async () => {
       const { prefs } = get();

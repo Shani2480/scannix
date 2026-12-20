@@ -7,7 +7,7 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 /** URL of a page rendition served by the app's private `scannix://` protocol. */
-export function pageUrl(pageId: string, rendition: "thumb" | "view" | "original" | "uncropped", version: string | number = 0) {
+export function pageUrl(pageId: string, rendition: "thumb" | "view" | "original" | "uncropped" | "mask", version: string | number = 0) {
   return `${convertFileSrc(`${pageId}/${rendition}`, "scannix")}?v=${version}`;
 }
 

@@ -2,6 +2,7 @@
 
 pub mod blank;
 pub mod clean;
+pub mod restore;
 pub mod deskew;
 pub mod detect;
 pub mod edit;

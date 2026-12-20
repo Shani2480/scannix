@@ -374,6 +374,16 @@ export type LibraryEntry = {
 	snippet?: string | null,
 };
 
+/**  A brush stroke on the page (straightened and cropped, before quarter turns). */
+export type MaskStroke = {
+	/**  x, y, x, y … as fractions of the page. */
+	points: (number | null)[],
+	/**  As a fraction of the page's shorter side. */
+	radius: number | null,
+	/**  Takes away from what gets fixed, instead of adding. */
+	erase: boolean,
+};
+
 /**  What the installed Tesseract can do. */
 export type OcrSupport = {
 	/**  Text languages installed (e.g. "eng"), excluding the orientation model. */
@@ -429,6 +439,10 @@ export type PageEdits = {
 	cleanDocument?: boolean,
 	/**  Areas blacked out, painted over the pixels of everything shown and exported. */
 	redactions?: Redaction[],
+	/**  Dust & scratch removal: how hard to look, 0 (off) … 1. */
+	restore?: number | null,
+	/**  Brush corrections to what dust & scratch removal fixes. */
+	restoreStrokes?: MaskStroke[],
 };
 
 /**  Where a page came from. */

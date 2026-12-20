@@ -207,6 +207,10 @@ impl Session {
             let new = edits.clone();
             crate::redact::refit(&mut edits.redactions, &p.edits, &new, p.width_px as f32, p.height_px as f32);
         }
+        if edits.restore_strokes == p.edits.restore_strokes && (edits.crop != p.edits.crop || edits.deskew_deg != p.edits.deskew_deg) {
+            let new = edits.clone();
+            crate::redact::refit_strokes(&mut edits.restore_strokes, &p.edits, &new, p.width_px as f32, p.height_px as f32);
+        }
         // Text found under a black box leaves the page's stored text too.
         if let Some(t) = &mut p.ocr_text {
             for r in &edits.redactions {
@@ -394,6 +398,27 @@ impl SessionStore {
     pub fn render_on_demand(&self, session: Uuid, page: PageId, edits: &PageEdits) -> Result<DynamicImage> {
         let raw = image::open(self.page_path(session, page, Rendition::Raw))?;
         Ok(render_view(&raw, edits))
+    }
+
+    /// What dust & scratch removal fixes on a page, as seen (view size, turned): orange where a
+    /// spot is filled, clear elsewhere (a PNG with alpha).
+    pub fn restore_mask_png(&self, session: Uuid, page: PageId, edits: &PageEdits) -> Result<Vec<u8>> {
+        let raw = image::open(self.page_path(session, page, Rendition::Raw))?;
+        let geometry = PageEdits { deskew_deg: edits.deskew_deg, crop: edits.crop, ..Default::default() };
+        let img = render_view(&raw, &geometry).to_rgb8();
+        let mask = crate::imaging::restore::find_mask(&img, edits.restore, &edits.restore_strokes);
+        let rgba = image::RgbaImage::from_fn(mask.width(), mask.height(), |x, y| {
+            image::Rgba(if mask.get_pixel(x, y).0[0] > 0 { [255, 98, 0, 190] } else { [0, 0, 0, 0] })
+        });
+        let shown = match edits.quarter_turns % 4 {
+            1 => image::imageops::rotate90(&rgba),
+            2 => image::imageops::rotate180(&rgba),
+            3 => image::imageops::rotate270(&rgba),
+            _ => rgba,
+        };
+        let mut out = std::io::Cursor::new(Vec::new());
+        shown.write_to(&mut out, image::ImageFormat::Png)?;
+        Ok(out.into_inner())
     }
 
     /// Rebuild the renditions of pages whose edits differ between `before` and `after`

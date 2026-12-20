@@ -7,6 +7,15 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.10.0",
+    date: "2026-12-20",
+    notes: [
+      "Dust & scratches (Page panel): finds specks, hairs and scratches on old photos and fills them in from around them. “How closely to look” goes from obvious marks to fine ones.",
+      "See & touch up shows what gets fixed in orange. Paint Fix over a mark it missed, or Keep over detail that should stay; E switches, [ and ] change the brush size.",
+      "It all runs on your computer, needs no download, and the scan itself stays untouched.",
+    ],
+  },
+  {
     version: "0.9.1",
     date: "2026-12-20",
     notes: [

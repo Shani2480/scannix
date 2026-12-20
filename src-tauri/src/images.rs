@@ -1,4 +1,4 @@
-//! `scannix://localhost/<page-id>/<thumb|view|original|uncropped>`: serves page images of the
+//! `scannix://localhost/<page-id>/<thumb|view|original|uncropped|mask>`: serves page images of the
 //! open session. `thumb` and `view` are files; `original` (the scan as it came, only turned) and
 //! `uncropped` (all edits but the crop) are made on demand. Only pages in the current session, plus
 //! `/preview` (the latest flatbed preview) and `/library/<id>` (thumbnails of exported files the
@@ -77,6 +77,21 @@ async fn serve<R: Runtime>(app: &tauri::AppHandle<R>, path: &str) -> Result<Resp
             .ok()
             .flatten()
             .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
+        }
+        "mask" => {
+            let store = state.ctx.store.clone();
+            let edits = doc.edits.clone();
+            let png = tokio::task::spawn_blocking(move || store.restore_mask_png(sid, page, &edits).ok())
+                .await
+                .ok()
+                .flatten()
+                .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+            return Response::builder()
+                .header(header::CONTENT_TYPE, "image/png")
+                .header(header::CACHE_CONTROL, "max-age=31536000, immutable")
+                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                .body(png)
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
         }
         _ => return Err(StatusCode::BAD_REQUEST),
     };

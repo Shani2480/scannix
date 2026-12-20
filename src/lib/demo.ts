@@ -77,6 +77,22 @@ export async function runDemo(name: string) {
     s.setPrefs({ source: "adf", dpi: 150, skipBlanks: true, cleanOnScan: true });
     await s.scan();
     useApp.setState({ inspectorTab: "page" });
+  } else if (script === "restore" || script === "restore-brush") {
+    // A photo cut from the glass with its dust and scratch removed; "-brush" shows what's fixed.
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "flatbed", dpi: 300, reviveOnScan: false });
+    await s.previewScan();
+    await useApp.getState().scanItems();
+    await wait(1500);
+    await useApp.getState().applySplit();
+    await wait(800);
+    const st = useApp.getState();
+    const photo = st.session?.pages.find((p) => p.kind === "photo" && st.session?.groups.some((g) => g.pages.includes(p.id)));
+    if (photo) st.selectPage(photo.id);
+    useApp.setState({ inspectorTab: "page" });
+    useApp.getState().setEdits({ restore: 0.5 }, "Remove dust & scratches");
+    await wait(1200);
+    if (script === "restore-brush") useApp.getState().setRestoring(true);
   } else if (script === "revive") {
     // Photos cut from the glass with Revive colour on.
     await s.selectScanner("mock:duo");

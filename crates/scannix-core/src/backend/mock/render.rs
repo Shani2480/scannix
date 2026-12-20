@@ -142,6 +142,15 @@ fn photo(w: u32, h: u32, rng: &mut Rng) -> RgbaImage {
     let border = (w.min(h) as f32 * 0.04) as u32;
     let sun = (rng.range(0.2, 0.8) * w as f32, rng.range(0.15, 0.35) * h as f32, h as f32 * 0.09);
     let (p1, p2) = (rng.range(2.0, 5.0), rng.range(0.0, 6.0));
+    // Old prints: a few specks of dust and one fine scratch.
+    let specks: Vec<(f32, f32, f32, bool)> = (0..9).map(|_| (rng.range(0.1, 0.9) * w as f32, rng.range(0.1, 0.9) * h as f32, rng.range(1.0, 2.6) * (w.min(h) as f32 / 400.0).max(1.0), rng.f() > 0.35)).collect();
+    let (s0, s1) = ((rng.range(0.15, 0.4) * w as f32, rng.range(0.1, 0.3) * h as f32), (rng.range(0.55, 0.9) * w as f32, rng.range(0.6, 0.9) * h as f32));
+    let scratch = |x: f32, y: f32| {
+        let (dx, dy) = (s1.0 - s0.0, s1.1 - s0.1);
+        let len2 = dx * dx + dy * dy;
+        let t = (((x - s0.0) * dx + (y - s0.1) * dy) / len2).clamp(0.0, 1.0);
+        (x - s0.0 - t * dx).hypot(y - s0.1 - t * dy) < 0.8
+    };
     RgbaImage::from_fn(w, h, |x, y| {
         if x < border || y < border || x >= w - border || y >= h - border {
             return Rgba([250, 250, 246, 255]);
@@ -161,6 +170,13 @@ fn photo(w: u32, h: u32, rng: &mut Rng) -> RgbaImage {
                 [0, 1, 2].map(|i| (sky_top[i] as f32 * (1.0 - t) + sky_bot[i] as f32 * t) as u8)
             }
         };
+        let (fx, fy) = (x as f32, y as f32);
+        if let Some(&(_, _, _, light)) = specks.iter().find(|(sx, sy, r, _)| (fx - sx).hypot(fy - sy) < *r) {
+            return if light { Rgba([246, 244, 238, 255]) } else { Rgba([28, 24, 22, 255]) };
+        }
+        if scratch(fx, fy) {
+            return Rgba([238, 236, 230, 255]);
+        }
         Rgba([px[0], px[1], px[2], 255])
     })
 }

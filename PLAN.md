@@ -143,7 +143,8 @@ Then the tablet mockup (design only), then macOS and Windows.
 - ✅ WS-Scan "scan to computer" (network scanners' Scan button): WS-Discovery probe, metadata Get, WS-Eventing Subscribe with a destination named "Scannix <host>", renew at half the expiry (subscribe again if the scanner forgot us), unsubscribe on stop and quit; HTTP listener on the address facing the scanner, scanner IP only, random path, small bodies; the scan itself runs over eSCL; v0.9.1
 
 ### 0.10: photo restore (opt-in AI)
-- ⬜ Dust & scratch removal: classic speck/scratch finder with strength and an editable mask, Microsoft crack detector (MIT, converted to ONNX), MI-GAN fill (MIT, 28 MB); one "Photo restore" download (~60–90 MB) from Scannix's own GitHub models release, fingerprint-checked; CPU on Linux
+- ✅ Dust & scratch removal, classic: median-difference finder (texture-aware threshold, keeps small blobs on an even surround and long thin marks, ignores image edges), "How closely to look" slider, push-pull fill; See & touch up overlay (orange = fixed) with a Fix/Keep brush (E, [ ]); strokes follow tilt and crop; v0.10.0
+- ⬜ AI add-on (0.10.1, needs a go-ahead: adds the ONNX runtime, a model conversion and a public models release): Microsoft crack detector (MIT, converted to ONNX), MI-GAN fill (MIT, 28 MB); one "Photo restore" download (~60–90 MB) from Scannix's own GitHub models release, fingerprint-checked; CPU on Linux
 - ⬜ Offered in setup (Extras) and Settings; one-time hint for existing users; Places365 training-data note in About
 
 ### After
@@ -155,6 +156,7 @@ Then the tablet mockup (design only), then macOS and Windows.
 - Tested against SANE's test driver, a fake eSCL scanner and one real network scanner (Wi-Fi); no USB scanner yet.
 - The SANE backend serialises calls through one lock; two SANE scanners can't scan at the same time.
 - Edits show at view size (2400 px) in the app; export applies them to the full scan.
+- Dust & scratches: faint marks on busy or dark areas are left for the "Fine" setting or the brush; big tears and missing corners need the AI add-on (fill from surroundings blurs large areas).
 - The PDF text layer uses the standard Helvetica font: letters outside Latin-1 become "?" in copied text.
 - WebP is written lossless (the image library has no lossy WebP encoder).
 - HTTPS scanners found on the network are trusted with a self-signed certificate (no worse than their plain HTTP); pinning the first certificate seen per scanner would be stronger.

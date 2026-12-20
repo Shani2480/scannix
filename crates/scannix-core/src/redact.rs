@@ -62,6 +62,31 @@ pub fn refit(redactions: &mut [Redaction], old: &PageEdits, new: &PageEdits, w: 
     }
 }
 
+/// Strokes (dust & scratch brush) stay on the same paper when the tilt or crop changes.
+pub fn refit_strokes(strokes: &mut [crate::model::MaskStroke], old: &PageEdits, new: &PageEdits, w: f32, h: f32) {
+    let full = CropRect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 };
+    let (o, n) = (old.crop.unwrap_or(full), new.crop.unwrap_or(full));
+    let turn = new.deskew_deg.clamp(-45.0, 45.0) - old.deskew_deg.clamp(-45.0, 45.0);
+    if o == n && turn.abs() < 1e-4 {
+        return;
+    }
+    let (sin, cos) = turn.to_radians().sin_cos();
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    // Radii are fractions of the shorter side of the cropped page.
+    let short = |c: &CropRect| (c.width * w).min(c.height * h).max(1.0);
+    let scale = short(&o) / short(&n);
+    for s in strokes {
+        for p in s.points.chunks_exact_mut(2) {
+            let (x, y) = ((o.x + p[0] * o.width) * w, (o.y + p[1] * o.height) * h);
+            let (dx, dy) = (x - cx, y - cy);
+            let (x, y) = (cx + dx * cos + dy * sin, cy - dx * sin + dy * cos);
+            p[0] = (x / w - n.x) / n.width.max(1e-6);
+            p[1] = (y / h - n.y) / n.height.max(1e-6);
+        }
+        s.radius *= scale;
+    }
+}
+
 /// A box in the page as shown (after `turns` quarter turns clockwise, `w × h` pixels) back to
 /// fractions of the page before turning.
 fn unturn(x: f32, y: f32, bw: f32, bh: f32, w: f32, h: f32, turns: u8) -> (f32, f32, f32, f32) {

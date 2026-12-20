@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { Check, Copy, Crop, Eye, EyeOff, FileText, Images, Loader2, PenLine, RotateCcw, ScanSearch, ScanText, SunMedium, Wand2, X } from "lucide-react";
+import { Brush, Check, Copy, Crop, Eye, EyeOff, FileText, Images, Loader2, PenLine, RotateCcw, ScanSearch, ScanText, Sparkles, SunMedium, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
 import type { ItemKind } from "@/lib/bindings";
-import { fullEdits, isPristine, toneIsNeutral } from "@/lib/edits";
+import { fullEdits, isPristine, restoreIsOn, toneIsNeutral } from "@/lib/edits";
 import { cn, plural } from "@/lib/utils";
 import { useApp } from "@/store";
 import { Card, SegTrack, SettingRow, Slider, Switch } from "./controls";
@@ -231,6 +231,53 @@ function ItemsCard() {
   );
 }
 
+/** Dust & scratch removal: found by itself, touched up with a brush. */
+function RestoreCard() {
+  const { doc, edits } = usePage();
+  const { setEdits, restoring, setRestoring, working, progress } = useApp();
+  const photo = doc?.kind === "photo";
+  const hint = useHint("dust-scratches", "left", !!doc && photo && !!edits && !restoreIsOn(edits));
+  if (!doc || !edits) return null;
+  const busy = !!working || !!progress;
+  const on = edits.restore > 1e-3;
+  const strokes = edits.restoreStrokes.length;
+  return (
+    <Card
+      title="Dust & scratches"
+      icon={<Sparkles />}
+      action={
+        restoreIsOn(edits) && (
+          <button type="button" className="text-[11.5px] text-muted-foreground hover:text-foreground" disabled={busy} onClick={() => (setRestoring(false), setEdits({ restore: 0, restoreStrokes: [] }, "Undo dust & scratches"))}>
+            Reset
+          </button>
+        )
+      }
+    >
+      {hint.bubble}
+      <div ref={hint.ref} className="grid gap-2">
+        <SettingRow title="Remove dust and scratches" hint={photo ? "Finds specks, hairs and scratches on old photos and fills them in from around them." : "For specks and scratches on scanned photos and slides."}>
+          <Switch label="Remove dust and scratches" checked={on} onChange={(v) => setEdits({ restore: v ? 0.5 : 0 }, v ? "Remove dust & scratches" : "Undo dust & scratches")} />
+        </SettingRow>
+        {on && (
+          <div className="animate-rise grid gap-1 border-l-2 border-[var(--hairline)] pl-3">
+            <span className="text-[11.5px] text-muted-foreground">How closely to look</span>
+            <Slider label="How closely to look" value={edits.restore} min={0.1} max={1} step={0.05} onChange={(v) => setEdits({ restore: v }, "Dust & scratches strength")} format={(v) => (v < 0.35 ? "Obvious" : v < 0.7 ? "Normal" : "Fine")} />
+          </div>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className={cn(btn, restoring && "border-signal bg-signal-soft")} aria-pressed={restoring} disabled={busy} onClick={() => setRestoring(!restoring)}>
+          <Brush /> {restoring ? "Touching up…" : "See & touch up"}
+        </button>
+        {strokes > 0 && <span className="text-[11.5px] text-muted-foreground">{plural(strokes, "touch-up")}</span>}
+      </div>
+      <span className="text-[11.5px] leading-snug text-muted-foreground">
+        {restoring ? "Orange shows what gets filled in. Paint Fix over anything missed, Keep over detail that should stay." : "Hold “compare” to see the photo before. The scan itself stays untouched."}
+      </span>
+    </Card>
+  );
+}
+
 const FOUND_LABEL: Record<string, string> = { bsn: "BSN", iban: "Bank number", email: "Email", phone: "Phone", birthDate: "Date of birth", manual: "Area" };
 
 /** Hide a part of the page in every export: found sensitive text, or boxes drawn by hand. */
@@ -408,6 +455,7 @@ export function PagePanel() {
       {splitting && <ItemsCard />}
       <GeometryCard />
       <ToneCard />
+      <RestoreCard />
       {!splitting && <ItemsCard />}
       <RedactCard />
       <TextCard />
