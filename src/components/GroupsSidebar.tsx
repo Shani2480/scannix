@@ -1,6 +1,6 @@
 import { createContext, useContext, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, FileStack, Merge, Plus, RotateCcw, SquareDashed, Trash2, X } from "lucide-react";
+import { ChevronRight, CopyX, FileStack, Merge, Plus, RotateCcw, SquareDashed, Trash2, X } from "lucide-react";
 import { commands, type DocumentGroup, type PageDocument } from "@/lib/bindings";
 import { cn, pageUrl } from "@/lib/utils";
 import { editsKey } from "@/lib/edits";
@@ -273,32 +273,54 @@ function GroupCard({
   );
 }
 
-function SkippedBlanks({ pages }: { pages: PageDocument[] }) {
+/** A bin of pages set aside while scanning (blanks, possible duplicates): restorable. */
+function SetAside({
+  pages,
+  title,
+  note,
+  icon,
+  alt,
+  hintRef,
+  caption,
+  clear,
+}: {
+  pages: PageDocument[];
+  title: string;
+  note: string;
+  icon: React.ReactNode;
+  alt: (p: PageDocument) => string;
+  hintRef?: (el: HTMLElement | null) => void;
+  /** A line under each thumbnail, e.g. "Same as page 3". */
+  caption?: (p: PageDocument) => string | null;
+  /** Thumbnails at full strength (duplicates must be readable to compare). */
+  clear?: boolean;
+}) {
   const edit = useApp((s) => s.edit);
   const [open, setOpen] = useState(false);
   if (!pages.length) return null;
   return (
-    <section className="glass-card animate-rise overflow-hidden border-dashed">
+    <section ref={hintRef} className="glass-card animate-rise overflow-hidden border-dashed">
       <button type="button" aria-expanded={open} className="flex h-10 w-full items-center gap-2 px-3 text-left" onClick={() => setOpen((o) => !o)}>
-        <SquareDashed className="size-4 text-muted-foreground" />
-        <span className="flex-1 text-[13px] text-muted-foreground">Skipped blanks</span>
+        {icon}
+        <span className="flex-1 text-[13px] text-muted-foreground">{title}</span>
         <span className="rounded-full bg-amber-500/15 px-2 py-px font-mono text-[11px] text-amber-700 tabular-nums dark:text-amber-300">{pages.length}</span>
         <ChevronRight className={cn("size-3.5 text-muted-foreground transition-transform duration-200", open && "rotate-90")} />
       </button>
       {open && (
         <div className="grid gap-2 px-2.5 pb-2.5">
-          <p className="text-[11px] leading-snug text-muted-foreground">Set aside as blank. Put one back if it isn't.</p>
+          <p className="text-[11px] leading-snug text-muted-foreground">{note}</p>
           <div className="grid grid-cols-2 gap-2">
             {pages.map((p) => (
               <div key={p.id} className="group/blank relative aspect-[210/297] overflow-hidden rounded-[7px] bg-[var(--viewport)] shadow-[0_0_0_1px_var(--hairline)]">
-                <img src={pageUrl(p.id, "thumb", editsKey(p.edits))} alt={`Blank ${p.side === "back" ? "back" : "front"} side`} className="size-full object-contain opacity-80" draggable={false} />
+                <img src={pageUrl(p.id, "thumb", editsKey(p.edits))} alt={alt(p)} className={cn("size-full object-contain", !clear && "opacity-80")} draggable={false} />
                 <button
                   type="button"
                   onClick={() => void edit(() => commands.restoreBlank(p.id))}
                   className="absolute inset-x-1 bottom-1 flex h-6 items-center justify-center gap-1 rounded-[5px] bg-black/60 text-[11px] text-white transition-colors hover:bg-black/80"
                 >
-                  <RotateCcw className="size-3" /> Restore
+                  <RotateCcw className="size-3" /> Put back
                 </button>
+                {caption?.(p) && <span className="absolute inset-x-1 top-1 truncate rounded-[5px] bg-black/60 px-1.5 py-0.5 text-center text-[10.5px] text-white">{caption(p)}</span>}
               </div>
             ))}
           </div>
@@ -314,10 +336,19 @@ export function GroupsSidebar() {
   const { api, ghost } = useDragPages(list);
   const kept = session?.groups.reduce((n, g) => n + g.pages.length, 0) ?? 0;
   const hint = useHint("drag-pages", "right", kept >= 2);
+  const dupHint = useHint("duplicates", "right", !!session?.skippedDuplicates?.length);
   if (!session) return <aside className="w-[230px] shrink-0" />;
   const byId = new Map(session.pages.map((p) => [p.id, p]));
   const pagesOf = (ids: string[]) => ids.map((id) => byId.get(id)).filter((p): p is PageDocument => !!p);
   const firstWithPages = session.groups.find((g) => g.pages.length)?.id;
+  /** "3" for the third page of its document, as the thumbnails number them. */
+  const pageNumber = (id: string) => {
+    for (const g of session.groups) {
+      const i = g.pages.indexOf(id);
+      if (i >= 0) return session.groups.length > 1 ? `${i + 1} of ${g.name}` : `${i + 1}`;
+    }
+    return "?";
+  };
   return (
     <DragContext.Provider value={api}>
       <aside className="flex w-[230px] shrink-0 flex-col gap-2">
@@ -335,7 +366,23 @@ export function GroupsSidebar() {
               hintRef={g.id === firstWithPages ? hint.ref : undefined}
             />
           ))}
-          <SkippedBlanks pages={pagesOf(session.skippedBlanks)} />
+          <SetAside
+            pages={pagesOf(session.skippedBlanks)}
+            title="Skipped blanks"
+            note="Set aside as blank. Put one back if it isn't."
+            icon={<SquareDashed className="size-4 text-muted-foreground" />}
+            alt={(p) => `Blank ${p.side === "back" ? "back" : "front"} side`}
+          />
+          <SetAside
+            pages={pagesOf(session.skippedDuplicates ?? [])}
+            title="Possible duplicates"
+            note="These look exactly like an earlier page of the same scan, as if a sheet went through twice. Put one back if it's a real page."
+            caption={(p) => (p.duplicateOf ? `Same as page ${pageNumber(p.duplicateOf)}` : null)}
+            clear
+            icon={<CopyX className="size-4 text-muted-foreground" />}
+            alt={(p) => `Possible duplicate${p.duplicateOf ? ` of page ${pageNumber(p.duplicateOf)}` : ""}`}
+            hintRef={dupHint.ref}
+          />
         </div>
         <button
           type="button"
@@ -347,6 +394,7 @@ export function GroupsSidebar() {
         </button>
       </aside>
       {hint.bubble}
+      {dupHint.bubble}
       {ghost}
     </DragContext.Provider>
   );

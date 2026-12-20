@@ -1,6 +1,7 @@
 //! Deterministic image helpers (no models, no downloads).
 
 pub mod blank;
+pub mod clean;
 pub mod deskew;
 pub mod detect;
 pub mod edit;

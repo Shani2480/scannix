@@ -297,7 +297,10 @@ pub fn render_sheet_side(content: &SideContent, dpi: u32, seed: u64, skew_deg: f
     let (w, h) = (mm_to_px(210.0, dpi), mm_to_px(297.0, dpi));
     let mut page = RgbaImage::from_pixel(w, h, PAPER);
     if let SideContent::Text { title, page: n } = content {
-        let mut rng = Rng::new(seed ^ (*n as u64) << 8);
+        // The words follow from the page itself (title and number), like real paper: the same
+        // sheet fed twice reads the same. Only the feed (tilt, noise) varies with `seed`.
+        let content_seed = title.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3));
+        let mut rng = Rng::new(content_seed ^ ((*n as u64) << 8));
         let s = (dpi as i32 / 50).max(1);
         let margin = mm_to_px(22.0, dpi) as i32;
         let mut y = mm_to_px(25.0, dpi) as i32;

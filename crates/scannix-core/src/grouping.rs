@@ -11,6 +11,8 @@ pub enum Placement {
     NewGroupThenAppend,
     /// Put the page in the "Skipped blanks" bin (recoverable).
     SkipBlank,
+    /// Put the page in the "Possible duplicates" bin (recoverable).
+    SkipDuplicate,
 }
 
 /// Stateful per batch: feed it pages in scan order.

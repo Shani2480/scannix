@@ -62,6 +62,12 @@ export interface ScanPrefs {
   autoStraighten: boolean;
   /** After a flatbed scan, look for separate items on the glass. */
   findItems: boolean;
+  /** Clean feeder pages, and documents and receipts cut from the glass, as documents. */
+  cleanOnScan: boolean;
+  /** Revive the colour of photos cut from the glass. */
+  reviveOnScan: boolean;
+  /** Set feeder pages that repeat an earlier page of the scan aside. */
+  skipDuplicates: boolean;
   /** Split items into a group per kind (Photos, Receipts …) rather than in place. */
   splitByKind: boolean;
   /** Tesseract language for "Read text". */
@@ -93,6 +99,9 @@ export const DEFAULT_PREFS: ScanPrefs = {
   qualityOpen: false,
   autoStraighten: true,
   findItems: false,
+  cleanOnScan: false,
+  reviveOnScan: false,
+  skipDuplicates: true,
   splitByKind: false,
   ocrLanguage: null,
   rulers: false,
@@ -322,6 +331,8 @@ export function buildRequest(p: ScanPrefs, area: ScanArea | null): ScanRequest {
     blank: { skipBlanks: p.skipBlanks, sensitivity: p.sensitivity },
     grouping,
     autoStraighten: p.autoStraighten,
+    cleanDocuments: p.cleanOnScan,
+    findDuplicates: p.skipDuplicates,
   };
 }
 
@@ -341,6 +352,8 @@ export function prefsFromPreset(p: WorkflowPreset): Partial<ScanPrefs> {
     ...(p.grouping.kind === "everyNPages" ? { everyN: p.grouping.n } : {}),
     autoStraighten: p.ai.enabled && p.ai.autoStraighten,
     findItems: p.ai.enabled && p.ai.splitMultiple,
+    cleanOnScan: p.ai.enabled && !!p.ai.cleanDocuments,
+    reviveOnScan: p.ai.enabled && !!p.ai.revivePhotos,
   };
 }
 
@@ -386,7 +399,7 @@ export const useApp = create<AppStore>((set, get) => {
           const prev = get().session;
           const newest = e.session.pages.at(-1);
           const isNew = !!newest && !prev?.pages.some((p) => p.id === newest.id);
-          const isNewKept = isNew && !e.session.skippedBlanks.includes(newest!.id);
+          const isNewKept = isNew && !e.session.skippedBlanks.includes(newest!.id) && !(e.session.skippedDuplicates ?? []).includes(newest!.id);
           set((s) => ({
             session: e.session,
             ...(isNewKept ? { selectedPage: newest!.id, previewOpen: false } : {}),
@@ -420,9 +433,10 @@ export const useApp = create<AppStore>((set, get) => {
       set({ awaitingFlip: r.fronts });
     } else if (r.kind === "completed") {
       set({ awaitingFlip: null });
-      const extra = r.skipped ? ` · ${plural(r.skipped, "blank page")} set aside` : "";
+      const aside = [r.skipped ? plural(r.skipped, "blank page") : "", r.duplicates ? plural(r.duplicates, "possible duplicate") : ""].filter(Boolean).join(" and ");
+      const extra = aside ? ` · ${aside} set aside` : "";
       toast.success(`${plural(r.kept, "page")} scanned${extra}`, {
-        action: r.kept + r.skipped ? { label: "Undo", onClick: () => void get().undo() } : undefined,
+        action: r.kept + r.skipped + r.duplicates ? { label: "Undo", onClick: () => void get().undo() } : undefined,
       });
       const { prefs, selectedPage, pendingFit } = get();
       set({ pendingFit: null });
@@ -917,7 +931,7 @@ export const useApp = create<AppStore>((set, get) => {
       if (!doc || !page) return;
       const e = fullEdits(doc.edits);
       const next: Edits =
-        what === "tone" ? { ...e, brightness: 0, contrast: 0, gamma: 1, whiten: false } : { ...e, deskewDeg: 0, crop: null };
+        what === "tone" ? { ...e, brightness: 0, contrast: 0, gamma: 1, whiten: false, revive: 0, cleanDocument: false } : { ...e, deskewDeg: 0, crop: null };
       window.clearTimeout(draftTimer);
       set({ draft: null, cropping: false });
       await get().edit(() => commands.setPageEdits(page, toPageEdits(next), what === "tone" ? "Reset tone" : "Reset straighten & crop"));
@@ -990,7 +1004,7 @@ export const useApp = create<AppStore>((set, get) => {
       if (!split || get().working) return;
       set({ working: "split" });
       const n = split.items.length;
-      const ok = await get().edit(() => commands.applySplit(split.page, split.items, prefs.splitByKind));
+      const ok = await get().edit(() => commands.applySplit(split.page, split.items, prefs.splitByKind, prefs.reviveOnScan, prefs.cleanOnScan));
       set({ working: null, ...(ok ? { split: null } : {}) });
       if (ok) toast.success(`Split into ${plural(n, "page")}`, { action: { label: "Undo", onClick: () => void get().undo() } });
     },
@@ -1082,7 +1096,7 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     savePreset: async (name) => {
-      set({ presets: await commands.createPreset(name, buildRequest(get().prefs, null), get().prefs.findItems) });
+      set({ presets: await commands.createPreset(name, buildRequest(get().prefs, null), get().prefs.findItems, get().prefs.reviveOnScan) });
       toast.success(`Preset "${name.trim()}" saved`);
     },
 

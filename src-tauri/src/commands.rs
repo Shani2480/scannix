@@ -7,7 +7,7 @@ use scannix_core::history::HistoryState;
 use scannix_core::export::{self, ExportEvent, ExportRequest, ExportSummary};
 use scannix_core::imaging::{self, ocr::OcrSupport};
 use scannix_core::model::{
-    DetectedRegion, DuplexMode, ExportFormat, ExportOptions, GroupId, PageDocument, PageEdits, PageId, PageOrigin, PresetId, ScanArea, ScanSettings, ScannerCapabilities,
+    DetectedRegion, DuplexMode, ExportFormat, ExportOptions, GroupId, ItemKind, PageDocument, PageEdits, PageId, PageOrigin, PresetId, ScanArea, ScanSettings, ScannerCapabilities,
     ScannerInfo, ScannerStatus, WorkflowPreset,
 };
 use scannix_core::settings::AppSettings;
@@ -53,7 +53,7 @@ pub enum FailReason {
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum ScanResult {
-    Completed { kept: u32, skipped: u32 },
+    Completed { kept: u32, skipped: u32, duplicates: u32 },
     AwaitingFlip { fronts: u32 },
     Cancelled,
     Failed { reason: FailReason, message: String },
@@ -173,7 +173,7 @@ fn emitter(channel: Channel<ScanEvent>) -> Emit {
 
 fn finish(r: Result<ScanOutcome, Error>) -> CmdResult<ScanResult> {
     Ok(match r {
-        Ok(ScanOutcome::Completed { kept, skipped }) => ScanResult::Completed { kept, skipped },
+        Ok(ScanOutcome::Completed { kept, skipped, duplicates }) => ScanResult::Completed { kept, skipped, duplicates },
         Ok(ScanOutcome::AwaitingFlip(p)) => ScanResult::AwaitingFlip { fronts: p.fronts.len() as u32 },
         Err(Error::Cancelled) => ScanResult::Cancelled,
         Err(e) => {
@@ -430,7 +430,7 @@ pub fn save_preset(state: State<'_, AppState>, preset: WorkflowPreset) -> CmdRes
 
 /// Save the current scan choices as a new preset (export options start at their defaults).
 #[tauri::command]
-pub fn create_preset(state: State<'_, AppState>, name: String, request: ScanRequest, split_items: bool) -> CmdResult<Vec<WorkflowPreset>> {
+pub fn create_preset(state: State<'_, AppState>, name: String, request: ScanRequest, split_items: bool, revive_photos: bool) -> CmdResult<Vec<WorkflowPreset>> {
     let mut preset = WorkflowPreset {
         id: uuid::Uuid::new_v4(),
         name,
@@ -443,6 +443,8 @@ pub fn create_preset(state: State<'_, AppState>, name: String, request: ScanRequ
     };
     preset.ai.auto_straighten = request.auto_straighten;
     preset.ai.split_multiple = split_items;
+    preset.ai.clean_documents = request.clean_documents;
+    preset.ai.revive_photos = revive_photos;
     save_preset(state, preset)
 }
 
@@ -526,7 +528,14 @@ pub async fn fit_items(state: State<'_, AppState>, page: PageId, items: Vec<Dete
 /// Cut the given regions out of a page as new pages and put them where the page was (or in a
 /// group per kind). The original page goes; Undo brings it back.
 #[tauri::command]
-pub async fn apply_split(state: State<'_, AppState>, page: PageId, regions: Vec<DetectedRegion>, by_kind: bool) -> CmdResult<EditResult> {
+pub async fn apply_split(
+    state: State<'_, AppState>,
+    page: PageId,
+    regions: Vec<DetectedRegion>,
+    by_kind: bool,
+    revive_photos: bool,
+    clean_documents: bool,
+) -> CmdResult<EditResult> {
     if regions.is_empty() {
         return Err("Mark at least one item to split.".into());
     }
@@ -543,7 +552,12 @@ pub async fn apply_split(state: State<'_, AppState>, page: PageId, regions: Vec<
             r.angle_deg = -(b.y - a.y).atan2(b.x - a.x).to_degrees();
             let img = imaging::edit::extract_region(&raw, &r);
             let id = uuid::Uuid::new_v4();
-            let edits = PageEdits::default();
+            // The clean-ups chosen for scanning apply to what was cut out, by kind.
+            let edits = PageEdits {
+                revive: if revive_photos && r.kind == ItemKind::Photo { REVIVE_ON_SCAN } else { 0.0 },
+                clean_document: clean_documents && matches!(r.kind, ItemKind::Document | ItemKind::Receipt),
+                ..Default::default()
+            };
             store.write_page_images(sid, id, &img, &edits)?;
             out.push(PageDocument {
                 id,
@@ -558,6 +572,7 @@ pub async fn apply_split(state: State<'_, AppState>, page: PageId, regions: Vec<
                 blank: None,
                 kind: r.kind,
                 ocr_text: None,
+                duplicate_of: None,
             });
         }
         Ok(out)
@@ -565,6 +580,9 @@ pub async fn apply_split(state: State<'_, AppState>, page: PageId, regions: Vec<
     .await?;
     edit(&state, Some("Split items"), |s| s.replace_with_split(page, children, by_kind)).await
 }
+
+/// How strongly "Revive colour of photos" works on photos cut from the glass while scanning.
+const REVIVE_ON_SCAN: f32 = 0.7;
 
 /// What the system's Tesseract offers; `None` when it isn't installed.
 #[tauri::command]

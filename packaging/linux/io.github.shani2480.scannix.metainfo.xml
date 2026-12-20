@@ -34,6 +34,9 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.7.0" date="2026-12-20">
+      <description><p>Revive faded photo colour, clean document pages, and set aside sheets fed twice.</p></description>
+    </release>
     <release version="0.6.0" date="2026-12-19">
       <description><p>Pick the photos found on the flatbed preview and scan just those, each cut out along its real edges.</p></description>
     </release>

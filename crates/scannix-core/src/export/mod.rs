@@ -322,6 +322,7 @@ mod tests {
             blank: None,
             kind: crate::model::ItemKind::Document,
             ocr_text: None,
+            duplicate_of: None,
         }
     }
 

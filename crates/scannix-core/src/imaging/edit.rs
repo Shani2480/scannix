@@ -53,11 +53,13 @@ fn whiten_lut(img: &RgbImage) -> [[u8; 256]; 3] {
 }
 
 fn tone(img: &mut RgbImage, e: &PageEdits) {
+    // A cleaned document already has white paper: "whiten" has nothing left to do.
+    let whiten = e.whiten && !e.clean_document;
     let neutral = e.brightness.abs() < 1e-3 && e.contrast.abs() < 1e-3 && (e.gamma - 1.0).abs() < 1e-3;
-    if neutral && !e.whiten {
+    if neutral && !whiten {
         return;
     }
-    let base = if e.whiten { whiten_lut(img) } else { [std::array::from_fn(|v| v as u8); 3] };
+    let base = if whiten { whiten_lut(img) } else { [std::array::from_fn(|v| v as u8); 3] };
     let gamma = e.gamma.clamp(0.3, 3.0);
     let contrast = 1.0 + e.contrast.clamp(-1.0, 1.0);
     let bright = e.brightness.clamp(-1.0, 1.0) * 0.4;
@@ -85,6 +87,12 @@ pub fn apply_edits(raw: &DynamicImage, e: &PageEdits) -> DynamicImage {
     }
     if let Some(c) = &e.crop {
         img = crop_px(&img, c);
+    }
+    if e.clean_document {
+        super::clean::clean_document(&mut img);
+    }
+    if e.revive > 1e-3 {
+        super::clean::revive(&mut img, e.revive);
     }
     tone(&mut img, e);
     let out = DynamicImage::ImageRgb8(img);

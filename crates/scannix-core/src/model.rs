@@ -234,6 +234,12 @@ model! {
         pub split_multiple: bool,
         pub auto_enhance: bool,
         pub split_grouping: SplitGrouping,
+        /// Clean document pages from the feeder, and documents and receipts cut from the glass.
+        #[serde(default)]
+        pub clean_documents: bool,
+        /// Revive the colour of photos cut from the glass.
+        #[serde(default)]
+        pub revive_photos: bool,
     }
 }
 
@@ -251,6 +257,8 @@ impl Default for AiOptions {
             split_multiple: false,
             auto_enhance: false,
             split_grouping: SplitGrouping::SameGroup,
+            clean_documents: false,
+            revive_photos: false,
         }
     }
 }
@@ -309,6 +317,12 @@ model! {
         /// Lift the paper to white and drop the scanner's grey cast.
         #[serde(default)]
         pub whiten: bool,
+        /// Revive a faded photo's colour, 0 (off) … 1.
+        #[serde(default)]
+        pub revive: f32,
+        /// Clean a document page: flat white paper, crisp text, no shadows or show-through.
+        #[serde(default)]
+        pub clean_document: bool,
     }
 
     /// Where a page came from.
@@ -349,6 +363,9 @@ model! {
         /// Text read by OCR (Tesseract), if it was run.
         #[serde(default)]
         pub ocr_text: Option<String>,
+        /// The earlier page of the same scan this one looks identical to (a sheet fed twice).
+        #[serde(default)]
+        pub duplicate_of: Option<PageId>,
     }
 
     /// A named stack of pages that exports as one document.
@@ -374,7 +391,7 @@ model! {
 
 impl Default for PageEdits {
     fn default() -> Self {
-        Self { quarter_turns: 0, deskew_deg: 0.0, crop: None, brightness: 0.0, contrast: 0.0, gamma: 1.0, whiten: false }
+        Self { quarter_turns: 0, deskew_deg: 0.0, crop: None, brightness: 0.0, contrast: 0.0, gamma: 1.0, whiten: false, revive: 0.0, clean_document: false }
     }
 }
 

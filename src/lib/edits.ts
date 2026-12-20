@@ -9,6 +9,10 @@ export interface Edits {
   contrast: number;
   gamma: number;
   whiten: boolean;
+  /** Revive faded colour, 0 (off) … 1. */
+  revive: number;
+  /** Clean document: flat white paper, crisp text. */
+  cleanDocument: boolean;
 }
 
 export interface Rect {
@@ -28,13 +32,15 @@ export function fullEdits(e: Partial<PageEdits>): Edits {
     contrast: e.contrast ?? 0,
     gamma: e.gamma ?? 1,
     whiten: !!e.whiten,
+    revive: e.revive ?? 0,
+    cleanDocument: !!e.cleanDocument,
   };
 }
 
 export const toPageEdits = (e: Edits): PageEdits => ({ ...e, crop: e.crop as CropRect | null });
 
 /** Tone is untouched. */
-export const toneIsNeutral = (e: Edits) => Math.abs(e.brightness) < 1e-3 && Math.abs(e.contrast) < 1e-3 && Math.abs(e.gamma - 1) < 1e-3 && !e.whiten;
+export const toneIsNeutral = (e: Edits) => Math.abs(e.brightness) < 1e-3 && Math.abs(e.contrast) < 1e-3 && Math.abs(e.gamma - 1) < 1e-3 && !e.whiten && e.revive < 1e-3 && !e.cleanDocument;
 
 /** Nothing but quarter turns. */
 export const isPristine = (e: Edits) => toneIsNeutral(e) && Math.abs(e.deskewDeg) < 0.01 && !e.crop;

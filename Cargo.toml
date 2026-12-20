@@ -4,7 +4,7 @@ members = ["crates/scannix-core", "src-tauri"]
 
 [workspace.package]
 # Keep in step with package.json (the single source of the app version); a test checks it.
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 authors = ["Shani"]

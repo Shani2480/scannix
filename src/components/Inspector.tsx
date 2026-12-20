@@ -117,6 +117,11 @@ function BatchCard() {
           />
         </div>
       )}
+      {prefs.source !== "flatbed" && (
+        <SettingRow title="Set possible duplicates aside" hint="A sheet fed twice waits in Possible duplicates.">
+          <Switch label="Set possible duplicates aside" checked={prefs.skipDuplicates} onChange={(v) => setPref("skipDuplicates", v)} />
+        </SettingRow>
+      )}
       <div className="grid gap-1.5">
         <label className="text-[13px]" htmlFor="grouping">
           Sort pages into documents
@@ -162,13 +167,26 @@ function CleanupCard() {
   return (
     <Card title="Clean-up" icon={<Sparkles />}>
       {flatbed ? (
-        <SettingRow title="Find separate items" hint="After scanning, frame each photo or receipt for splitting.">
-          <Switch label="Find separate items" checked={prefs.findItems} onChange={(v) => setPref("findItems", v)} />
-        </SettingRow>
+        <>
+          <SettingRow title="Find separate items" hint="After scanning, frame each photo or receipt for splitting.">
+            <Switch label="Find separate items" checked={prefs.findItems} onChange={(v) => setPref("findItems", v)} />
+          </SettingRow>
+          <SettingRow title="Revive photo colour" hint="Photos cut from the glass get their colour back.">
+            <Switch label="Revive photo colour" checked={prefs.reviveOnScan} onChange={(v) => setPref("reviveOnScan", v)} />
+          </SettingRow>
+          <SettingRow title="Clean documents" hint="Documents and receipts cut from the glass get white paper and crisp text.">
+            <Switch label="Clean documents" checked={prefs.cleanOnScan} onChange={(v) => setPref("cleanOnScan", v)} />
+          </SettingRow>
+        </>
       ) : (
-        <SettingRow title="Straighten pages" hint="Fixes pages that went in crooked and trims the edges.">
-          <Switch label="Straighten pages" checked={prefs.autoStraighten} onChange={(v) => setPref("autoStraighten", v)} />
-        </SettingRow>
+        <>
+          <SettingRow title="Straighten pages" hint="Fixes pages that went in crooked and trims the edges.">
+            <Switch label="Straighten pages" checked={prefs.autoStraighten} onChange={(v) => setPref("autoStraighten", v)} />
+          </SettingRow>
+          <SettingRow title="Clean documents" hint="White paper and crisp text as the pages arrive.">
+            <Switch label="Clean documents" checked={prefs.cleanOnScan} onChange={(v) => setPref("cleanOnScan", v)} />
+          </SettingRow>
+        </>
       )}
     </Card>
   );

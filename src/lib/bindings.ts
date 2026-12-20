@@ -57,7 +57,7 @@ export const commands = {
 	/** Add a preset, or replace the one with the same id. Returns the new list. */
 	savePreset: (preset: WorkflowPreset, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("save_preset", { preset }, options),
 	/** Save the current scan choices as a new preset (export options start at their defaults). */
-	createPreset: (name: string, request: ScanRequest, splitItems: boolean, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("create_preset", { name, request, splitItems }, options),
+	createPreset: (name: string, request: ScanRequest, splitItems: boolean, revivePhotos: boolean, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("create_preset", { name, request, splitItems, revivePhotos }, options),
 	deletePreset: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<WorkflowPreset[]>("delete_preset", { id }, options),
 	updateSupport: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateSupport>("update_support", undefined, options),
 	/** Replace a page's edits (straighten, crop, tone, turns). One Undo step per call. */
@@ -73,7 +73,7 @@ export const commands = {
 	 * Cut the given regions out of a page as new pages and put them where the page was (or in a
 	 * group per kind). The original page goes; Undo brings it back.
 	 */
-	applySplit: (page: string, regions: DetectedRegion[], byKind: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("apply_split", { page, regions, byKind }, options),
+	applySplit: (page: string, regions: DetectedRegion[], byKind: boolean, revivePhotos: boolean, cleanDocuments: boolean, options?: InvokeOptions) => __TAURI_INVOKE<EditResult>("apply_split", { page, regions, byKind, revivePhotos, cleanDocuments }, options),
 	/** The part of the glass to scan for items chosen on the preview (mm, with a small margin). */
 	areaForItems: (items: DetectedRegion[], bedWidthMm: number | null, bedHeightMm: number | null, options?: InvokeOptions) => __TAURI_INVOKE<ScanArea | null>("area_for_items", { items, bedWidthMm, bedHeightMm }, options),
 	/**
@@ -140,6 +140,10 @@ export type AiOptions = {
 	splitMultiple: boolean,
 	autoEnhance: boolean,
 	splitGrouping: SplitGrouping,
+	/**  Clean document pages from the feeder, and documents and receipts cut from the glass. */
+	cleanDocuments?: boolean,
+	/**  Revive the colour of photos cut from the glass. */
+	revivePhotos?: boolean,
 };
 
 export type AppInfo = {
@@ -338,6 +342,8 @@ export type PageDocument = {
 	kind: ItemKind,
 	/**  Text read by OCR (Tesseract), if it was run. */
 	ocrText?: string | null,
+	/**  The earlier page of the same scan this one looks identical to (a sheet fed twice). */
+	duplicateOf?: string | null,
 };
 
 /**
@@ -362,6 +368,10 @@ export type PageEdits = {
 	gamma: number | null,
 	/**  Lift the paper to white and drop the scanner's grey cast. */
 	whiten?: boolean,
+	/**  Revive a faded photo's colour, 0 (off) … 1. */
+	revive?: number | null,
+	/**  Clean a document page: flat white paper, crisp text, no shadows or show-through. */
+	cleanDocument?: boolean,
 };
 
 /**  Where a page came from. */
@@ -433,7 +443,7 @@ export type ScanEvent =
 /**  The session changed (a page arrived, a group was created). */
 { event: "sessionChanged"; session: Session } | 
 /**  Manual duplex: fronts done; turn the stack over and continue. */
-{ event: "awaitingFlip"; fronts: number } | { event: "finished"; kept: number; skipped: number } | { event: "cancelled" } | { event: "failed"; message: string };
+{ event: "awaitingFlip"; fronts: number } | { event: "finished"; kept: number; skipped: number; duplicates: number } | { event: "cancelled" } | { event: "failed"; message: string };
 
 /**  Everything one press of "Scan" needs. */
 export type ScanRequest = {
@@ -444,10 +454,14 @@ export type ScanRequest = {
 	grouping: GroupingRule,
 	/**  Straighten feeder pages and crop the background around them as they arrive. */
 	autoStraighten?: boolean,
+	/**  Clean feeder pages as documents (flat white paper, crisp text) as they arrive. */
+	cleanDocuments?: boolean,
+	/**  Set feeder pages that repeat an earlier page of the same scan aside. */
+	findDuplicates?: boolean,
 };
 
 /**  How a call to `start_scan` / `continue_manual_duplex` ended. */
-export type ScanResult = { kind: "completed"; kept: number; skipped: number } | { kind: "awaitingFlip"; fronts: number } | { kind: "cancelled" } | { kind: "failed"; reason: FailReason; message: string };
+export type ScanResult = { kind: "completed"; kept: number; skipped: number; duplicates: number } | { kind: "awaitingFlip"; fronts: number } | { kind: "cancelled" } | { kind: "failed"; reason: FailReason; message: string };
 
 /**  One scan request as sent to a device. */
 export type ScanSettings = {
@@ -495,6 +509,8 @@ export type Session = {
 	pages: PageDocument[],
 	/**  The recoverable "Skipped blanks" bin, in the order the pages were skipped. */
 	skippedBlanks: string[],
+	/**  Pages that look identical to an earlier page of the same scan (fed twice), recoverable. */
+	skippedDuplicates?: string[],
 	activeGroup: string,
 };
 

@@ -7,6 +7,16 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.7.0",
+    date: "2026-12-20",
+    notes: [
+      "Revive colour: one switch brings back the colours and contrast of a faded photo, with a strength slider.",
+      "Clean document: shadows, stains and text showing through from the other side become plain white paper, with crisp text.",
+      "Both can also run by themselves while scanning: turn them on in the Clean-up card of the Scan panel.",
+      "A sheet that goes through the feeder twice is set aside under Possible duplicates instead of ending up in your document. Put it back with one click if it's a real page, or turn this off in the Scan panel.",
+    ],
+  },
+  {
     version: "0.6.0",
     date: "2026-12-19",
     notes: [

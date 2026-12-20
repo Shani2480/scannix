@@ -5,7 +5,7 @@ import type { ItemKind } from "@/lib/bindings";
 import { fullEdits, isPristine, toneIsNeutral } from "@/lib/edits";
 import { cn, plural } from "@/lib/utils";
 import { useApp } from "@/store";
-import { Card, SettingRow, Slider, Switch } from "./controls";
+import { Card, SegTrack, SettingRow, Slider, Switch } from "./controls";
 import { useHint } from "./Hint";
 
 const btn =
@@ -87,8 +87,27 @@ function GeometryCard() {
 function ToneCard() {
   const { doc, edits } = usePage();
   const { setEdits, resetEdits, working, progress } = useApp();
+  const photo = doc?.kind === "photo";
+  const reviveHint = useHint("revive", "left", !!doc && photo && !!edits && edits.revive < 1e-3);
+  const cleanHint = useHint("clean-document", "left", !!doc && !photo && !!edits && !edits.cleanDocument);
   if (!doc || !edits) return null;
   const busy = !!working || !!progress;
+  const paper = edits.cleanDocument ? "clean" : edits.whiten ? "whiten" : "off";
+  const reviveOn = edits.revive > 1e-3;
+  // Photos lead with colour; documents with paper (Revive stays, last, for colour prints).
+  const revive = (
+    <div ref={reviveHint.ref} className="grid gap-2">
+      <SettingRow title="Revive colour" hint={photo ? "Brings back the colour and contrast of a faded photo." : "For faded colour prints and photos."}>
+        <Switch label="Revive colour" checked={reviveOn} onChange={(v) => setEdits({ revive: v ? 0.7 : 0 }, v ? "Revive colour" : "Undo revive colour")} />
+      </SettingRow>
+      {reviveOn && (
+        <div className="animate-rise grid gap-1 border-l-2 border-[var(--hairline)] pl-3">
+          <span className="text-[11.5px] text-muted-foreground">How much</span>
+          <Slider label="Revive strength" value={edits.revive} min={0.1} max={1} step={0.05} onChange={(v) => setEdits({ revive: v }, "Revive strength")} format={(v) => `${Math.round(v * 100)}%`} />
+        </div>
+      )}
+    </div>
+  );
   const signed = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.round(Math.abs(v) * 100)}`;
   return (
     <Card
@@ -102,9 +121,35 @@ function ToneCard() {
         )
       }
     >
-      <SettingRow title="Clean paper" hint="Turns grey paper white and lifts the scanner's cast.">
-        <Switch label="Clean paper" checked={edits.whiten} onChange={(v) => setEdits({ whiten: v }, v ? "Clean paper" : "Undo clean paper")} />
-      </SettingRow>
+      {reviveHint.bubble}
+      {cleanHint.bubble}
+      {photo && revive}
+      <div ref={cleanHint.ref} className="grid gap-1.5">
+        <span className="text-[13px]">Paper</span>
+        <SegTrack
+          label="Paper"
+          value={paper}
+          onChange={(v) =>
+            setEdits(
+              { whiten: v === "whiten", cleanDocument: v === "clean" },
+              v === "clean" ? "Clean document" : v === "whiten" ? "Whiten paper" : "Paper as scanned",
+            )
+          }
+          options={[
+            { value: "off", label: "As scanned" },
+            { value: "whiten", label: "Whiten", title: "Turns grey paper white and lifts the scanner's cast" },
+            { value: "clean", label: "Clean", title: "White paper, crisp text: removes shadows, stains and text showing through" },
+          ]}
+        />
+        <small className="text-[11.5px] leading-snug text-muted-foreground">
+          {paper === "clean"
+            ? "White paper, crisp text. Removes shadows, stains and text showing through."
+            : paper === "whiten"
+              ? "Grey paper turns white; the scanner's colour cast goes."
+              : "Whiten for grey paper, Clean for shadows and stains."}
+        </small>
+      </div>
+      {!photo && revive}
       {(
         [
           ["Brightness", "brightness", -1, 1, 0.02, signed],

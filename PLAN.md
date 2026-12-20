@@ -122,6 +122,32 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ v0.6.0 published on GitHub (AppImage, .deb, .rpm, signed update metadata); pre-release security review of the change: no findings
 - ⬜ Mobile and tablet layouts; Windows / macOS backends (WIA, ImageCapture)
 
+## Phase 6: restore, redact, library (settled 2026-12-20)
+
+Each group gets its own version, installed locally to try; nothing is published until asked.
+Then the tablet mockup (design only), then macOS and Windows.
+
+### 0.7: clean-up
+- ✅ Revive colour: per-channel levels plus saturation, strength slider (no AI); optional for photos cut from the glass while scanning, off by default
+- ✅ Clean document: background estimated at low resolution (text filled in, smoothed), page divided by it, then a curve for white paper and dark text; per page, and for feeder pages and cut-out documents/receipts while scanning
+- ✅ Duplicate pages: straightened 200 px-wide fingerprint compared with every earlier page of the feeder job (±2 px shift, strict); a back only counts when its front repeated; "Possible duplicates" bin with Restore; v0.7.0
+
+### 0.8: redact and names
+- ⬜ Redact: suggested BSN (11-check), IBAN (checksum), email, phone, date of birth from OCR, plus hand-drawn boxes; accept or reject each; burned into exports (pixels and PDF text), undoable in the session
+- ⬜ Smart file names: `{doc-date}`, `{sender}`, `{kind}` from OCR (Dutch and English), preview in Export, fallbacks; sender guessed from the letterhead and learned from corrections (stored locally)
+
+### 0.9: library and buttons
+- ⬜ Scan library: every export recorded with its text, kind, sender and date; full view (Ctrl L) with search, filter chips and thumbnails; open / show in folder; missing files drop out
+- ⬜ Scanner buttons: SANE sensor polling while the app is open (released during scans, backs off when scanbd runs); WS-Scan "scan to computer" listener, off by default (listens on the LAN); a press scans with a chosen preset into a new document, with a notification
+
+### 0.10: photo restore (opt-in AI)
+- ⬜ Dust & scratch removal: classic speck/scratch finder with strength and an editable mask, Microsoft crack detector (MIT, converted to ONNX), MI-GAN fill (MIT, 28 MB); one "Photo restore" download (~60–90 MB) from Scannix's own GitHub models release, fingerprint-checked; CPU on Linux
+- ⬜ Offered in setup (Extras) and Settings; one-time hint for existing users; Places365 training-data note in About
+
+### After
+- ⬜ Tablet mockup (landscape and portrait, touch-sized), design only
+- ⬜ macOS and Windows builds (GPU via Core ML / DirectML there)
+
 ## Known limits
 
 - Tested against SANE's test driver, a fake eSCL scanner and one real network scanner (Wi-Fi); no USB scanner yet.
@@ -134,6 +160,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - `chrono` and three indirect zbus crates are marked unmaintained (no known vulnerability).
 - The Flatpak can't see SANE drivers on the host; its .deb source hash must be set per release.
 - Sliders save 0.3 s after you stop; tone changes appear once the page re-renders (tilt previews live).
+- Duplicate finding compares feeder pages of one scan only (not manual two-sided, not across scans); a sheet copied on purpose (identical forms) is set aside too, restorable.
 - Item finding needs some space between items and a lid that differs from them; on the preview (low dpi) small items close together may merge.
 - WebKitGTK can't nest `backdrop-filter`: dialogs and menus inside frosted bars are drawn solid.
 - Undo history lives in memory: it starts fresh after a restart (the session itself is kept).

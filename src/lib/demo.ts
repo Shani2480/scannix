@@ -71,6 +71,32 @@ export async function runDemo(name: string) {
     const third = useApp.getState().preview?.info.items[2];
     if (third) s.togglePreviewItem(third.id);
     if (script === "scan-items") await useApp.getState().scanItems();
+  } else if (script === "clean") {
+    // A feeder scan with Clean document on, then the Page panel.
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "adf", dpi: 150, skipBlanks: true, cleanOnScan: true });
+    await s.scan();
+    useApp.setState({ inspectorTab: "page" });
+  } else if (script === "revive") {
+    // Photos cut from the glass with Revive colour on.
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "flatbed", dpi: 150, reviveOnScan: true });
+    await s.previewScan();
+    await useApp.getState().scanItems();
+    await wait(1500);
+    await useApp.getState().applySplit();
+    await wait(800);
+    const st = useApp.getState();
+    const photo = st.session?.pages.find((p) => p.kind === "photo" && st.session?.groups.some((g) => g.pages.includes(p.id)));
+    if (photo) st.selectPage(photo.id);
+    useApp.setState({ inspectorTab: "page" });
+  } else if (script === "duplicates") {
+    // Run with SCANNIX_DOUBLE_FEED=1: the virtual feeder sends its last sheet twice.
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "adf", dpi: 150, skipBlanks: true });
+    await s.scan();
+    await wait(300);
+    document.querySelectorAll<HTMLButtonElement>("aside section button[aria-expanded=false]").forEach((b) => b.textContent?.includes("Possible duplicates") && b.click());
   } else if (script === "network") {
     await s.addScanner(FAKE_ESCL, false);
     s.setPref("source", "adfDuplex");

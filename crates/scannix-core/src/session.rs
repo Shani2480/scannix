@@ -37,6 +37,9 @@ pub struct Session {
     pub pages: Vec<PageDocument>,
     /// The recoverable "Skipped blanks" bin, in the order the pages were skipped.
     pub skipped_blanks: Vec<PageId>,
+    /// Pages that look identical to an earlier page of the same scan (fed twice), recoverable.
+    #[serde(default)]
+    pub skipped_duplicates: Vec<PageId>,
     pub active_group: GroupId,
 }
 
@@ -50,6 +53,7 @@ impl Session {
             groups: vec![first],
             pages: Vec::new(),
             skipped_blanks: Vec::new(),
+            skipped_duplicates: Vec::new(),
         }
     }
 
@@ -85,6 +89,10 @@ impl Session {
         match placement {
             Placement::SkipBlank => {
                 self.skipped_blanks.push(id);
+                None
+            }
+            Placement::SkipDuplicate => {
+                self.skipped_duplicates.push(id);
                 None
             }
             Placement::NewGroupThenAppend => {
@@ -150,6 +158,7 @@ impl Session {
         }
         self.group_mut(to)?;
         self.skipped_blanks.retain(|p| *p != page);
+        self.skipped_duplicates.retain(|p| *p != page);
         for g in &mut self.groups {
             g.pages.retain(|p| *p != page);
         }
@@ -159,9 +168,9 @@ impl Session {
         Ok(())
     }
 
-    /// Put a skipped blank back, at the end of the active group.
+    /// Put a skipped blank or possible duplicate back, at the end of the active group.
     pub fn restore_blank(&mut self, page: PageId) -> Result<()> {
-        if !self.skipped_blanks.contains(&page) {
+        if !self.skipped_blanks.contains(&page) && !self.skipped_duplicates.contains(&page) {
             return Err(Error::PageNotFound);
         }
         let active = self.active_group;
@@ -249,6 +258,7 @@ impl Session {
         }
         self.pages.retain(|p| p.id != page);
         self.skipped_blanks.retain(|p| *p != page);
+        self.skipped_duplicates.retain(|p| *p != page);
         for g in &mut self.groups {
             g.pages.retain(|p| *p != page);
         }
@@ -446,6 +456,7 @@ mod tests {
             blank: None,
             kind: ItemKind::Document,
             ocr_text: None,
+            duplicate_of: None,
         }
     }
 

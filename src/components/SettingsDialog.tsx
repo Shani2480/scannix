@@ -133,11 +133,17 @@ function ScanningPage() {
         <h4>
           <Sparkles className="size-4 text-[var(--detect)]" /> Clean-up while scanning
         </h4>
-        <SettingRow title="Straighten feeder pages" hint="Fixes crooked pages and trims the edges as they arrive.">
-          <Switch label="Straighten feeder pages" checked={prefs.autoStraighten} onChange={(v) => setPref("autoStraighten", v)} />
+        <SettingRow title="Straighten pages" hint="Fixes feeder pages that went in crooked and trims the edges as they arrive.">
+          <Switch label="Straighten pages" checked={prefs.autoStraighten} onChange={(v) => setPref("autoStraighten", v)} />
         </SettingRow>
         <SettingRow title="Find items on the glass" hint="After a glass scan, frame each photo or receipt for splitting.">
           <Switch label="Find items on the glass" checked={prefs.findItems} onChange={(v) => setPref("findItems", v)} />
+        </SettingRow>
+        <SettingRow title="Clean documents" hint="Cleans feeder pages, and documents and receipts cut from the glass, as they arrive.">
+          <Switch label="Clean documents" checked={prefs.cleanOnScan} onChange={(v) => setPref("cleanOnScan", v)} />
+        </SettingRow>
+        <SettingRow title="Revive photo colour" hint="Revives the colour of photos cut from the glass. Undo it per photo.">
+          <Switch label="Revive photo colour" checked={prefs.reviveOnScan} onChange={(v) => setPref("reviveOnScan", v)} />
         </SettingRow>
       </section>
       <section className="settings-card">

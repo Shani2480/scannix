@@ -13,6 +13,7 @@ use crate::backend::{RawPage, ScannerDevice};
 use crate::duplex::{InterleaveOptions, interleave};
 use crate::grouping::{GroupingEngine, Placement};
 use crate::imaging::blank;
+use crate::imaging::clean::{Fingerprint, same_page};
 use crate::model::*;
 use crate::session::{Session, SessionStore};
 use crate::{Error, Result};
@@ -30,6 +31,16 @@ pub struct ScanRequest {
     /// Straighten feeder pages and crop the background around them as they arrive.
     #[serde(default)]
     pub auto_straighten: bool,
+    /// Clean feeder pages as documents (flat white paper, crisp text) as they arrive.
+    #[serde(default)]
+    pub clean_documents: bool,
+    /// Set feeder pages that repeat an earlier page of the same scan aside.
+    #[serde(default = "yes")]
+    pub find_duplicates: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Progress reported to the UI while scanning.
@@ -45,7 +56,7 @@ pub enum ScanEvent {
     SessionChanged { session: Session },
     /// Manual duplex: fronts done; turn the stack over and continue.
     AwaitingFlip { fronts: u32 },
-    Finished { kept: u32, skipped: u32 },
+    Finished { kept: u32, skipped: u32, duplicates: u32 },
     Cancelled,
     Failed { message: String },
 }
@@ -58,7 +69,7 @@ pub struct PendingDuplex {
 }
 
 pub enum ScanOutcome {
-    Completed { kept: u32, skipped: u32 },
+    Completed { kept: u32, skipped: u32, duplicates: u32 },
     AwaitingFlip(PendingDuplex),
 }
 
@@ -92,7 +103,7 @@ pub async fn run_scan(
     emit(ScanEvent::PassStarted { pass: 1, passes: if manual { 2 } else { 1 } });
 
     if manual {
-        let fronts = scan_pass(ctx, &device, &request, &settings, 0, &cancel, &emit, |_| None).await?;
+        let fronts = scan_pass(ctx, &device, &request, &settings, 0, false, &cancel, &emit, |_| None).await?;
         emit(ScanEvent::AwaitingFlip { fronts: fronts.len() as u32 });
         return Ok(ScanOutcome::AwaitingFlip(PendingDuplex { request, fronts }));
     }
@@ -101,15 +112,21 @@ pub async fn run_scan(
         let s = ctx.session.lock().await;
         GroupingEngine::new(request.grouping, request.blank, s.active_group_len(), duplex_batch)
     };
-    let (mut kept, mut skipped) = (0u32, 0u32);
-    scan_pass(ctx, &device, &request, &settings, 0, &cancel, &emit, |page| {
+    let (mut kept, mut skipped, mut duplicates) = (0u32, 0u32, 0u32);
+    // Only a feeder can send one sheet twice (a flatbed scan is one page).
+    let find_duplicates = request.find_duplicates && settings.source != InputSource::Flatbed;
+    scan_pass(ctx, &device, &request, &settings, 0, find_duplicates, &cancel, &emit, |page| {
+        if page.duplicate_of.is_some() {
+            duplicates += 1;
+            return Some(Placement::SkipDuplicate);
+        }
         let placement = engine.place(page.blank.is_some_and(|b| b.is_blank), page.side);
         if placement == Placement::SkipBlank { skipped += 1 } else { kept += 1 }
         Some(placement)
     })
     .await?;
-    emit(ScanEvent::Finished { kept, skipped });
-    Ok(ScanOutcome::Completed { kept, skipped })
+    emit(ScanEvent::Finished { kept, skipped, duplicates });
+    Ok(ScanOutcome::Completed { kept, skipped, duplicates })
 }
 
 /// Pass 2 of a manual duplex scan, after the user turned the stack over.
@@ -129,7 +146,7 @@ pub async fn continue_manual_duplex(
     emit(ScanEvent::PassStarted { pass: 2, passes: 2 });
     let turns = if rotate_even_180 { 2 } else { 0 };
     let backs =
-        scan_pass(ctx, &device, &pending.request, &settings, turns, &cancel, &emit, |_| None).await?;
+        scan_pass(ctx, &device, &pending.request, &settings, turns, false, &cancel, &emit, |_| None).await?;
 
     let pages = interleave(pending.fronts, backs, InterleaveOptions { reverse_even });
     let mut session = ctx.session.lock().await;
@@ -145,8 +162,8 @@ pub async fn continue_manual_duplex(
     ctx.store.save(&session)?;
     emit(ScanEvent::SessionChanged { session: session.clone() });
     drop(session);
-    emit(ScanEvent::Finished { kept, skipped });
-    Ok(ScanOutcome::Completed { kept, skipped })
+    emit(ScanEvent::Finished { kept, skipped, duplicates: 0 });
+    Ok(ScanOutcome::Completed { kept, skipped, duplicates: 0 })
 }
 
 /// Run one device job to the end. Each page is stored and measured, then handed to `place`:
@@ -217,6 +234,7 @@ async fn scan_pass(
     request: &ScanRequest,
     settings: &ScanSettings,
     quarter_turns: u8,
+    find_duplicates: bool,
     cancel: &CancellationToken,
     emit: &Emit,
     mut place: impl FnMut(&PageDocument) -> Option<Placement> + Send,
@@ -224,6 +242,7 @@ async fn scan_pass(
     let session_id = ctx.session.lock().await.id;
     let mut job = device.start_job(settings).await?;
     let mut held = Vec::new();
+    let mut seen = DuplicateFinder::default();
     let mut n = 0u32;
     loop {
         if cancel.is_cancelled() {
@@ -256,7 +275,10 @@ async fn scan_pass(
             emit(ScanEvent::Failed { message: e.to_string() });
             return Err(e);
         }
-        let page = store_page(ctx, session_id, request, settings, raw, quarter_turns).await?;
+        let (mut page, print) = store_page(ctx, session_id, request, settings, raw, quarter_turns).await?;
+        if find_duplicates {
+            page.duplicate_of = seen.check(page.id, page.side, print);
+        }
         match place(&page) {
             Some(placement) => {
                 let mut s = ctx.session.lock().await;
@@ -278,16 +300,19 @@ async fn store_page(
     settings: &ScanSettings,
     raw: RawPage,
     quarter_turns: u8,
-) -> Result<PageDocument> {
+) -> Result<(PageDocument, Option<Fingerprint>)> {
     let id = Uuid::new_v4();
     let store = ctx.store.clone();
     let sensitivity = request.blank.sensitivity;
     let straighten = request.auto_straighten && settings.source != InputSource::Flatbed;
+    let clean = request.clean_documents && settings.source != InputSource::Flatbed;
     let RawPage { image, dpi, side } = raw;
     let (w, h) = (image.width(), image.height());
-    let (score, edits) = tokio::task::spawn_blocking(move || -> Result<(BlankScore, PageEdits)> {
+    let (score, edits, print) = tokio::task::spawn_blocking(move || -> Result<(BlankScore, PageEdits, Option<Fingerprint>)> {
         let score = blank::score(&image, sensitivity);
-        let mut edits = PageEdits { quarter_turns, ..Default::default() };
+        let mut edits = PageEdits { quarter_turns, clean_document: clean && !score.is_blank, ..Default::default() };
+        // Blank pages all look alike; they never count as duplicates (fingerprint below).
+        // Blank pages all look alike; they never count as duplicates.
         // Blank pages have nothing to line up; skip the work.
         if straighten
             && !score.is_blank
@@ -296,13 +321,14 @@ async fn store_page(
             edits.deskew_deg = deskew;
             edits.crop = crop;
         }
+        let print = (!score.is_blank).then(|| crate::imaging::clean::fingerprint(&image, &edits));
         store.write_page_images(session_id, id, &image, &edits)?;
-        Ok((score, edits))
+        Ok((score, edits, print))
     })
     .await
     .map_err(|e| Error::Device(e.to_string()))??;
 
-    Ok(PageDocument {
+    Ok((PageDocument {
         id,
         width_px: w,
         height_px: h,
@@ -315,7 +341,38 @@ async fn store_page(
         blank: Some(score),
         kind: if settings.source == InputSource::Flatbed { ItemKind::Unknown } else { ItemKind::Document },
         ocr_text: None,
-    })
+        duplicate_of: None,
+    }, print))
+}
+
+/// Remembers the pages of one feeder job to spot a sheet that went through twice.
+#[derive(Default)]
+struct DuplicateFinder {
+    fronts: Vec<(PageId, Fingerprint)>,
+    backs: Vec<(PageId, Fingerprint)>,
+    last_front_was_duplicate: bool,
+}
+
+impl DuplicateFinder {
+    /// The earlier page this one repeats, if any. A back side only counts when its front was a
+    /// repeat too: many letters carry the same small print on every back.
+    fn check(&mut self, id: PageId, side: Side, print: Option<Fingerprint>) -> Option<PageId> {
+        let print = print?;
+        let found = match side {
+            Side::Back => {
+                let hit = if self.last_front_was_duplicate { self.backs.iter().find(|(_, f)| same_page(f, &print)).map(|(i, _)| *i) } else { None };
+                self.backs.push((id, print));
+                hit
+            }
+            _ => {
+                let hit = self.fronts.iter().find(|(_, f)| same_page(f, &print)).map(|(i, _)| *i);
+                self.last_front_was_duplicate = hit.is_some();
+                self.fronts.push((id, print));
+                hit
+            }
+        };
+        found
+    }
 }
 
 #[cfg(test)]
@@ -350,6 +407,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_back_only_repeats_when_its_front_did() {
+        use crate::backend::mock::render::{SideContent, render_sheet_side};
+        let e = PageEdits::default();
+        let print = |n: u32| Some(crate::imaging::clean::fingerprint(&render_sheet_side(&SideContent::Text { title: "Letter".into(), page: n }, 100, 3, 0.0), &e));
+        let terms = || print(99);
+        let mut f = DuplicateFinder::default();
+        let ids: Vec<PageId> = (0..6).map(|_| Uuid::new_v4()).collect();
+        // Two letters with the same terms printed on the back: nothing is a duplicate.
+        assert_eq!(f.check(ids[0], Side::Front, print(1)), None);
+        assert_eq!(f.check(ids[1], Side::Back, terms()), None);
+        assert_eq!(f.check(ids[2], Side::Front, print(2)), None);
+        assert_eq!(f.check(ids[3], Side::Back, terms()), None);
+        // The first sheet again: front and back both repeat.
+        assert_eq!(f.check(ids[4], Side::Front, print(1)), Some(ids[0]));
+        assert_eq!(f.check(ids[5], Side::Back, terms()), Some(ids[1]));
+    }
+
     fn request(scanner: &str, source: InputSource, duplex: DuplexMode, grouping: GroupingRule, skip: bool) -> ScanRequest {
         ScanRequest {
             scanner_id: scanner.into(),
@@ -358,6 +433,8 @@ mod tests {
             blank: BlankPolicy { skip_blanks: skip, sensitivity: 0.5 },
             grouping,
             auto_straighten: false,
+            clean_documents: false,
+            find_duplicates: true,
         }
     }
 
@@ -373,12 +450,12 @@ mod tests {
         let dev = f.mock.open(DUO_ID).await.unwrap();
         let req = request(DUO_ID, InputSource::AdfDuplex, DuplexMode::Hardware, GroupingRule::BlankSeparator, true);
         let out = run_scan(&f.ctx, dev, req, CancellationToken::new(), f.emit()).await.unwrap();
-        assert!(matches!(out, ScanOutcome::Completed { kept: 7, skipped: 3 }));
+        assert!(matches!(out, ScanOutcome::Completed { kept: 7, skipped: 3, .. }));
         // Rental agreement (3 pages) and Energy bill (4 pages); blank back + separator in the bin.
         assert_eq!(shape(&f.ctx).await, (vec![3, 4], 3));
         let ev = f.events.lock().unwrap();
         assert!(ev.iter().any(|e| matches!(e, ScanEvent::PageProgress { .. })));
-        assert!(matches!(ev.last(), Some(ScanEvent::Finished { kept: 7, skipped: 3 })));
+        assert!(matches!(ev.last(), Some(ScanEvent::Finished { kept: 7, skipped: 3, .. })));
     }
 
     #[tokio::test]

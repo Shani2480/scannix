@@ -50,11 +50,13 @@ async fn add_by_address_then_scan_two_sided_with_separator() {
         blank: BlankPolicy { skip_blanks: true, sensitivity: 0.5 },
         grouping: GroupingRule::BlankSeparator,
         auto_straighten: false,
+        clean_documents: false,
+        find_duplicates: true,
     };
     let events = Arc::new(std::sync::Mutex::new(Vec::new()));
     let ev = events.clone();
     let out = run_scan(&ctx, dev, req, CancellationToken::new(), Arc::new(move |e| ev.lock().unwrap().push(e))).await.unwrap();
-    assert!(matches!(out, ScanOutcome::Completed { kept: 7, skipped: 3 }));
+    assert!(matches!(out, ScanOutcome::Completed { kept: 7, skipped: 3, duplicates: 0 }), "{:?}", match &out { ScanOutcome::Completed { kept, skipped, duplicates } => (*kept, *skipped, *duplicates), _ => (0, 0, 0) });
     let s = ctx.session.lock().await;
     assert_eq!(s.groups.iter().map(|g| g.pages.len()).collect::<Vec<_>>(), vec![3, 4]);
     assert!(events.lock().unwrap().iter().any(|e| matches!(e, ScanEvent::PageProgress { fraction, .. } if *fraction > 0.0)));

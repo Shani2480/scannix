@@ -38,13 +38,18 @@ pub struct Sheet {
 /// The fixed feeder stack, top sheet first.
 pub fn feeder_stack() -> Vec<Sheet> {
     let t = |title: &str, page| SideContent::Text { title: title.into(), page };
-    vec![
+    let mut stack = vec![
         Sheet { front: t("Rental agreement", 1), back: t("Rental agreement", 2) },
         Sheet { front: t("Rental agreement", 3), back: SideContent::Blank },
         Sheet { front: SideContent::Blank, back: SideContent::Blank },
         Sheet { front: t("Energy bill", 1), back: t("Energy bill", 2) },
         Sheet { front: t("Energy bill", 3), back: t("Energy bill", 4) },
-    ]
+    ];
+    // Debug demos only: the last sheet goes through twice, to show "Possible duplicates".
+    if cfg!(debug_assertions) && std::env::var_os("SCANNIX_DOUBLE_FEED").is_some() {
+        stack.push(stack[stack.len() - 1].clone());
+    }
+    stack
 }
 
 /// Scan timing of the simulation. Tests use [`Timing::instant`].
