@@ -77,7 +77,13 @@ export async function runDemo(name: string) {
     s.setPrefs({ source: "adf", dpi: 150, skipBlanks: true, cleanOnScan: true });
     await s.scan();
     useApp.setState({ inspectorTab: "page" });
-  } else if (script === "restore" || script === "restore-brush") {
+  } else if (script === "ai-settings") {
+    // Optional AI models on (the demo home already holds the files), Settings open.
+    await s.setAiModels(true);
+    s.openSettings("scanning");
+    await wait(400);
+    document.querySelector(".settings-card:last-child")?.scrollIntoView();
+  } else if (script === "restore" || script === "restore-brush" || script === "restore-ai") {
     // A photo cut from the glass with its dust and scratch removed; "-brush" shows what's fixed.
     await s.selectScanner("mock:duo");
     s.setPrefs({ source: "flatbed", dpi: 300, reviveOnScan: false });
@@ -90,9 +96,11 @@ export async function runDemo(name: string) {
     const photo = st.session?.pages.find((p) => p.kind === "photo" && st.session?.groups.some((g) => g.pages.includes(p.id)));
     if (photo) st.selectPage(photo.id);
     useApp.setState({ inspectorTab: "page" });
-    useApp.getState().setEdits({ restore: 0.5 }, "Remove dust & scratches");
+    if (script === "restore-ai") await useApp.getState().setAiModels(true);
+    useApp.getState().setEdits({ restore: 0.5, restoreAi: script === "restore-ai" }, "Remove dust & scratches");
     await wait(1200);
     if (script === "restore-brush") useApp.getState().setRestoring(true);
+    if (script === "restore-ai") document.querySelector('[aria-label="Use AI"]')?.scrollIntoView({ block: "center" });
   } else if (script === "revive") {
     // Photos cut from the glass with Revive colour on.
     await s.selectScanner("mock:duo");

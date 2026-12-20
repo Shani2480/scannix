@@ -17,6 +17,7 @@ import {
   type OcrSupport,
   type Redaction,
   type ButtonSupport,
+  type AiStatus,
   type InputSource,
   type PaperSize,
   type Preview,
@@ -43,6 +44,7 @@ export type SettingsSection = "appearance" | "scanning" | "scanners" | "hints" |
 export type InspectorTab = "scan" | "page";
 /** The scanner-button listener is registered once (init can run twice in development). */
 let buttonListener = false;
+let aiListener = false;
 
 export type PageTool = "straighten" | "detect" | "split" | "ocr" | "orient" | "redact-find";
 
@@ -253,6 +255,9 @@ interface AppStore {
   libraryOpen: boolean;
   /** What listening to the scanner's buttons found (null: not asked yet). */
   buttonSupport: ButtonSupport | null;
+  /** AI photo restore models: allowed, downloaded, loaded. */
+  aiStatus: AiStatus | null;
+  aiProgress: { done: number; total: number } | null;
   /** A running export: pages done of all. */
   exporting: { done: number; pages: number; files: number } | null;
   lastExport: ExportSummary | null;
@@ -261,6 +266,12 @@ interface AppStore {
   setPref: <K extends keyof ScanPrefs>(key: K, value: ScanPrefs[K]) => void;
   setPrefs: (patch: Partial<ScanPrefs>) => void;
   updateSettings: (patch: Partial<AppSettings>) => void;
+  /** Turn "Optional AI models" on (and download photo restore) or off. */
+  setAiModels: (on: boolean) => Promise<void>;
+  refreshAi: () => Promise<void>;
+  downloadAi: () => Promise<void>;
+  cancelAiDownload: () => void;
+  removeAi: () => Promise<void>;
   init: () => Promise<void>;
   finishSetup: () => void;
   openSettings: (section?: SettingsSection) => void;
@@ -567,6 +578,8 @@ export const useApp = create<AppStore>((set, get) => {
     exportOpen: false,
     libraryOpen: false,
     buttonSupport: null,
+    aiStatus: null,
+    aiProgress: null,
     exporting: null,
     lastExport: null,
 
@@ -582,6 +595,41 @@ export const useApp = create<AppStore>((set, get) => {
     updateSettings: (patch) => {
       set({ settings: { ...get().settings, ...patch } });
       persist();
+    },
+
+    setAiModels: async (on) => {
+      set({ settings: { ...get().settings, aiModels: on } });
+      window.clearTimeout(saveTimer);
+      // Saved first: the app only downloads while this is on.
+      await commands.saveSettings(get().settings).catch(() => {});
+      if (!on) get().cancelAiDownload();
+      await get().refreshAi();
+      if (on && get().aiStatus?.state === "absent") await get().downloadAi();
+    },
+
+    refreshAi: async () => {
+      const aiStatus = await commands.aiStatus().catch((e) => ({ state: "failed" as const, message: String(e) }));
+      set({ aiStatus });
+    },
+
+    downloadAi: async () => {
+      if (!aiListener) {
+        aiListener = true;
+        const { listen } = await import("@tauri-apps/api/event");
+        await listen<{ done: number; total: number }>("ai-progress", (e) => set({ aiProgress: e.payload }));
+      }
+      set({ aiStatus: { state: "downloading" }, aiProgress: null });
+      const aiStatus = await commands.aiDownload().catch((e) => ({ state: "failed" as const, message: String(e) }));
+      set({ aiStatus, aiProgress: null });
+      if (aiStatus.state === "ready") toast.success("Photo restore is ready", { description: "Turn on AI in Dust & scratches on any photo." });
+      else if (aiStatus.state === "failed") toast.error("Photo restore didn't download", { description: aiStatus.message });
+    },
+
+    cancelAiDownload: () => void commands.aiCancelDownload(),
+
+    removeAi: async () => {
+      const aiStatus = await commands.aiRemove().catch((e) => ({ state: "failed" as const, message: String(e) }));
+      set({ aiStatus });
     },
 
     init: async () => {
@@ -628,6 +676,7 @@ export const useApp = create<AppStore>((set, get) => {
         void import("@tauri-apps/api/event").then(({ listen }) => listen<{ scannerId: string; button: string }>("scanner-button", (e) => void get().onScannerButton(e.payload)));
       }
       void get().syncButtons();
+      void get().refreshAi();
       if (info.demo) void import("@/lib/demo").then((m) => m.runDemo(info.demo!));
       else if (settings.checkUpdates && !import.meta.env.DEV) window.setTimeout(() => void get().checkForUpdates(false), 4000);
     },

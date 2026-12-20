@@ -158,18 +158,14 @@ fn photo(w: u32, h: u32, rng: &mut Rng) -> RgbaImage {
         let t = y as f32 / h as f32;
         let fx = x as f32 / w as f32;
         let ridge = 0.62 + 0.08 * (fx * p1 + p2).sin() + 0.04 * (fx * 11.0).sin();
-        let px = if t > ridge {
-            let d = ((t - ridge) * 2.5).min(1.0);
-            [0, 1, 2].map(|i| (hill[i] as f32 * (1.0 - 0.45 * d)) as u8)
-        } else {
-            let dx = x as f32 - sun.0;
-            let dy = y as f32 - sun.1;
-            if (dx * dx + dy * dy).sqrt() < sun.2 {
-                [255, 236, 170]
-            } else {
-                [0, 1, 2].map(|i| (sky_top[i] as f32 * (1.0 - t) + sky_bot[i] as f32 * t) as u8)
-            }
-        };
+        // Soft edges, as a real print has: blend by how much of the pixel each part covers.
+        let sky = [0, 1, 2].map(|i| sky_top[i] as f32 * (1.0 - t) + sky_bot[i] as f32 * t);
+        let sun_cover = (sun.2 - (x as f32 - sun.0).hypot(y as f32 - sun.1) + 0.5).clamp(0.0, 1.0);
+        let upper = [0, 1, 2].map(|i| sky[i] * (1.0 - sun_cover) + [255.0, 236.0, 170.0][i] * sun_cover);
+        let d = ((t - ridge) * 2.5).clamp(0.0, 1.0);
+        let ground = [0, 1, 2].map(|i| hill[i] as f32 * (1.0 - 0.45 * d));
+        let hill_cover = ((t - ridge) * h as f32 + 0.5).clamp(0.0, 1.0);
+        let px = [0, 1, 2].map(|i| (upper[i] * (1.0 - hill_cover) + ground[i] * hill_cover) as u8);
         let (fx, fy) = (x as f32, y as f32);
         if let Some(&(_, _, _, light)) = specks.iter().find(|(sx, sy, r, _)| (fx - sx).hypot(fy - sy) < *r) {
             return if light { Rgba([246, 244, 238, 255]) } else { Rgba([28, 24, 22, 255]) };

@@ -1,5 +1,6 @@
 //! Tauri shell: wires `scannix-core` to the web UI. No scanning logic lives here.
 
+mod ai;
 mod buttons;
 mod commands;
 mod images;
@@ -73,6 +74,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::library_reveal,
         commands::library_forget,
         commands::watch_buttons,
+        ai::ai_status,
+        ai::ai_download,
+        ai::ai_cancel_download,
+        ai::ai_remove,
         commands::start_export,
         commands::cancel_export,
     ])

@@ -7,6 +7,15 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.11.0",
+    date: "2026-12-20",
+    notes: [
+      "Optional AI photo restore: turn on “Optional AI models” (Settings › Scanning) and Scannix downloads it once, about 100 MB. Then switch on Use AI in Dust & scratches: it also finds cracks and tears, and fills them in with realistic detail instead of a smooth blur.",
+      "It runs on your computer; photos are never uploaded. The download is checked against fingerprints built into Scannix, and Remove deletes it again.",
+      "Models: the crack finder from Microsoft's “Bringing Old Photos Back to Life” and MI-GAN by Picsart AI Research, both MIT licensed.",
+    ],
+  },
+  {
     version: "0.10.0",
     date: "2026-12-20",
     notes: [

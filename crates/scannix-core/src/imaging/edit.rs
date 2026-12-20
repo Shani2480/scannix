@@ -89,7 +89,7 @@ pub fn apply_edits(raw: &DynamicImage, e: &PageEdits) -> DynamicImage {
         img = crop_px(&img, c);
     }
     if e.restore > 1e-3 || !e.restore_strokes.is_empty() {
-        super::restore::restore(&mut img, e.restore, &e.restore_strokes);
+        super::restore::restore(&mut img, e.restore, &e.restore_strokes, e.restore_ai);
     }
     if e.clean_document {
         super::clean::clean_document(&mut img);

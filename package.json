@@ -1,7 +1,7 @@
 {
   "name": "scannix",
   "private": true,
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Fast, local-first image and document scanning",
   "license": "GPL-3.0-or-later",
   "type": "module",

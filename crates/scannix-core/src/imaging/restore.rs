@@ -19,7 +19,7 @@ use crate::model::MaskStroke;
 
 /// The spots to fill (255) for `strength` 0 (only obvious ones) … 1 (fainter ones too), plus
 /// the user's brush strokes (fractions of the image; erase strokes win).
-pub fn find_mask(img: &RgbImage, strength: f32, strokes: &[MaskStroke]) -> GrayImage {
+pub fn find_mask(img: &RgbImage, strength: f32, strokes: &[MaskStroke], ai: bool) -> GrayImage {
     let (w, h) = img.dimensions();
     let mut mask = if strength <= 1e-3 {
         GrayImage::new(w, h)
@@ -33,6 +33,14 @@ pub fn find_mask(img: &RgbImage, strength: f32, strokes: &[MaskStroke]) -> GrayI
     } else {
         auto_mask(img, strength.clamp(0.0, 1.0))
     };
+    // With the AI models: cracks and scratches the detector sees, on top of the specks.
+    if ai && strength > 1e-3
+        && let Some(found) = ai_detect(img, strength)
+    {
+        for (m, f) in mask.pixels_mut().zip(found.pixels()) {
+            m.0[0] = m.0[0].max(f.0[0]);
+        }
+    }
     // Bounded, whatever a session file says: the newest strokes count.
     let strokes = &strokes[strokes.len().saturating_sub(MAX_STROKES)..];
     for s in strokes.iter().filter(|s| !s.erase) {
@@ -48,6 +56,23 @@ pub fn find_mask(img: &RgbImage, strength: f32, strokes: &[MaskStroke]) -> GrayI
 const VIEW_SIZE: u32 = crate::session::VIEW_MAX_SIDE;
 const MAX_STROKES: usize = 500;
 const MAX_POINTS: usize = 4000;
+
+#[cfg(feature = "ai")]
+fn ai_detect(img: &RgbImage, strength: f32) -> Option<GrayImage> {
+    super::ai::detect(img, strength)
+}
+#[cfg(not(feature = "ai"))]
+fn ai_detect(_: &RgbImage, _: f32) -> Option<GrayImage> {
+    None
+}
+#[cfg(feature = "ai")]
+fn ai_fill(img: &mut RgbImage, mask: &GrayImage) -> bool {
+    super::ai::fill(img, mask)
+}
+#[cfg(not(feature = "ai"))]
+fn ai_fill(_: &mut RgbImage, _: &GrayImage) -> bool {
+    false
+}
 
 fn luma(img: &RgbImage) -> GrayImage {
     GrayImage::from_fn(img.width(), img.height(), |x, y| {
@@ -252,9 +277,39 @@ pub fn fill(img: &mut RgbImage, mask: &GrayImage) {
 }
 
 /// Find and fill in one go.
-pub fn restore(img: &mut RgbImage, strength: f32, strokes: &[MaskStroke]) {
-    let mask = find_mask(img, strength, strokes);
-    fill(img, &mask);
+pub fn restore(img: &mut RgbImage, strength: f32, strokes: &[MaskStroke], ai: bool) {
+    let mask = find_mask(img, strength, strokes, ai);
+    if !ai {
+        return fill(img, &mask);
+    }
+    // Specks fill best smoothly; cracks and long scratches get the AI's realistic detail.
+    let (big, small) = split_by_size(&mask);
+    fill(img, &small);
+    if !ai_fill(img, &big) {
+        fill(img, &big);
+    }
+}
+
+/// The marks long or large enough to be cracks, and the specks.
+pub fn split_by_size(mask: &GrayImage) -> (GrayImage, GrayImage) {
+    let (w, h) = mask.dimensions();
+    let labels = connected_components(mask, Connectivity::Eight, Luma([0u8]));
+    let n = labels.pixels().map(|p| p.0[0]).max().unwrap_or(0) as usize;
+    let mut stats = vec![(0u32, u32::MAX, u32::MAX, 0u32, 0u32); n + 1];
+    for (x, y, p) in labels.enumerate_pixels() {
+        let s = &mut stats[p.0[0] as usize];
+        *s = (s.0 + 1, s.1.min(x), s.2.min(y), s.3.max(x), s.4.max(y));
+    }
+    let short = w.min(h) as f32;
+    let big: Vec<bool> = stats
+        .iter()
+        .map(|&(area, x0, y0, x1, y1)| area > 0 && ((x1 - x0 + 1).max(y1 - y0 + 1) as f32 >= short * 0.04 || area as f32 >= (short * 0.02).powi(2)))
+        .collect();
+    let pick = |want: bool| GrayImage::from_fn(w, h, |x, y| {
+        let l = labels.get_pixel(x, y).0[0] as usize;
+        Luma([if l > 0 && big[l] == want { 255 } else { 0 }])
+    });
+    (pick(true), pick(false))
 }
 
 #[cfg(test)]
@@ -291,10 +346,10 @@ mod tests {
             img.put_pixel(40 + t, 120 + t / 2, Rgb([20, 20, 20]));
             img.put_pixel(41 + t, 120 + t / 2, Rgb([20, 20, 20]));
         }
-        let mask = find_mask(&img, 0.5, &[]);
+        let mask = find_mask(&img, 0.5, &[], false);
         // The dark disc (a face, a button…) isn't touched.
         assert_eq!(mask.get_pixel(420, 200).0[0], 0, "real detail stays");
-        restore(&mut img, 0.5, &[]);
+        restore(&mut img, 0.5, &[], false);
         let err = |a: &RgbImage, x: u32, y: u32| {
             let (p, q) = (a.get_pixel(x, y).0, clean.get_pixel(x, y).0);
             (0..3).map(|c| (p[c] as i32 - q[c] as i32).abs()).max().unwrap()
@@ -314,7 +369,7 @@ mod tests {
                 img.put_pixel(x, y, Rgb([250, 250, 250]));
             }
         }
-        let mask = find_mask(&img, 0.5, &[]);
+        let mask = find_mask(&img, 0.5, &[], false);
         assert_eq!(mask.get_pixel(2400, 1600).0[0], 255);
         assert_eq!(mask.get_pixel(100, 100).0[0], 0);
     }
@@ -324,9 +379,9 @@ mod tests {
         let img = photo();
         let add = MaskStroke { points: vec![0.1, 0.1, 0.3, 0.1], radius: 0.02, erase: false };
         let erase = MaskStroke { points: vec![0.2, 0.1], radius: 0.03, erase: true };
-        let m = find_mask(&img, 0.0, std::slice::from_ref(&add));
+        let m = find_mask(&img, 0.0, std::slice::from_ref(&add), false);
         assert_eq!(m.get_pixel(120, 40).0[0], 255);
-        let m = find_mask(&img, 0.0, &[add, erase]);
+        let m = find_mask(&img, 0.0, &[add, erase], false);
         assert_eq!(m.get_pixel(120, 40).0[0], 0, "erase wins");
         assert_eq!(m.get_pixel(170, 40).0[0], 255);
     }
@@ -343,7 +398,7 @@ mod tests {
                 *c = (*c as i16 + n).clamp(0, 255) as u8;
             }
         }
-        let marked = find_mask(&img, 0.6, &[]).pixels().filter(|p| p.0[0] > 0).count();
+        let marked = find_mask(&img, 0.6, &[], false).pixels().filter(|p| p.0[0] > 0).count();
         assert!(marked < 600 * 400 / 200, "{marked} grain pixels marked as dust");
     }
 
@@ -351,14 +406,14 @@ mod tests {
     fn frame_corners_and_edges_are_not_dust() {
         // A dark picture in a white border: its corners and the outer edge stay.
         let img = RgbImage::from_fn(500, 400, |x, y| if (20..480).contains(&x) && (20..380).contains(&y) { Rgb([40, 80, 60]) } else if x < 2 || y < 2 { Rgb([180, 180, 180]) } else { Rgb([250, 250, 246]) });
-        let marked = find_mask(&img, 0.8, &[]).pixels().filter(|p| p.0[0] > 0).count();
+        let marked = find_mask(&img, 0.8, &[], false).pixels().filter(|p| p.0[0] > 0).count();
         assert_eq!(marked, 0);
     }
 
     #[test]
     fn a_clean_photo_is_left_alone() {
         let img = photo();
-        let mask = find_mask(&img, 1.0, &[]);
+        let mask = find_mask(&img, 1.0, &[], false);
         let marked = mask.pixels().filter(|p| p.0[0] > 0).count();
         assert!(marked < 600 * 400 / 500, "{marked} pixels marked on a clean photo");
     }

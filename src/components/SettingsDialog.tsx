@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import {
   AlertCircle,
   Bookmark,
+  Check,
   BookmarkPlus,
   Download,
   ExternalLink,
@@ -104,7 +105,7 @@ function PresetLine({ p, current }: { p: WorkflowPreset; current: boolean }) {
 }
 
 function ScanningPage() {
-  const { presets, prefs, savePreset, settings, updateSettings, setPref, ocr } = useApp();
+  const { presets, prefs, savePreset, setPref, ocr } = useApp();
   const [name, setName] = useState("");
   return (
     <div className="settings-grid">
@@ -179,19 +180,80 @@ function ScanningPage() {
           <p>Install Tesseract (with a language such as tesseract-data-eng) to read text from pages. It runs on this computer.</p>
         )}
       </section>
-      <section className="settings-card wide">
-        <SettingRow
-          title={
-            <span className="flex items-center gap-2 font-heading text-[14px] font-semibold">
-              <Wand2 className="size-4 text-[var(--detect)]" /> Optional AI models
-            </span>
-          }
-          hint="Not needed today: straightening, splitting photos and reading text all work without extra models. If optional models are added later, they download only while this is on."
-        >
-          <Switch label="Optional AI models" checked={settings.aiModels} onChange={(v) => updateSettings({ aiModels: v })} />
-        </SettingRow>
-      </section>
+      <AiCard />
     </div>
+  );
+}
+
+const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
+
+/** Optional AI models: photo restore (crack finder and fill), downloaded once, run on this computer. */
+function AiCard() {
+  const { settings, setAiModels, aiStatus, aiProgress, downloadAi, cancelAiDownload, removeAi } = useApp();
+  const hint = useHint("ai-restore", "left", !settings.aiModels);
+  const st = aiStatus?.state ?? "off";
+  const pct = aiProgress ? Math.round((aiProgress.done / Math.max(1, aiProgress.total)) * 100) : 0;
+  return (
+    <section className="settings-card wide">
+      {hint.bubble}
+      <SettingRow
+        title={
+          <span ref={hint.ref} className="flex items-center gap-2 font-heading text-[14px] font-semibold">
+            <Wand2 className="size-4 text-[var(--detect)]" /> Optional AI models
+          </span>
+        }
+        hint="Photo restore: finds cracks, tears and scratches on old photos and fills them in realistically. Downloaded once (about 100 MB) and run on this computer; your photos are never uploaded. Off: nothing is downloaded."
+      >
+        <Switch label="Optional AI models" checked={settings.aiModels} onChange={(v) => void setAiModels(v)} />
+      </SettingRow>
+      {settings.aiModels && (
+        <div className="animate-rise grid gap-2 rounded-xl border border-[var(--hairline)] p-3" aria-live="polite">
+          <div className="flex items-center gap-2.5">
+            <span className="text-[13px]">Photo restore</span>
+            {st === "ready" && (
+              <span className="flex items-center gap-1 rounded-full bg-signal-soft px-2 py-px text-[11px]">
+                <Check className="size-3 text-signal" /> Ready
+              </span>
+            )}
+            <span className="ml-auto flex items-center gap-2">
+              {st === "absent" && (
+                <button type="button" className="flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12.5px] font-medium text-primary-foreground" onClick={() => void downloadAi()}>
+                  <Download className="size-3.5" /> Download · {aiStatus?.state === "absent" ? mb(aiStatus.bytes ?? 0) : ""}
+                </button>
+              )}
+              {st === "failed" && (
+                <button type="button" className="flex h-8 items-center gap-1.5 rounded-lg border border-[var(--hairline)] px-3 text-[12.5px] hover:bg-signal-soft" onClick={() => void downloadAi()}>
+                  <RefreshCw className="size-3.5" /> Try again
+                </button>
+              )}
+              {st === "downloading" && (
+                <button type="button" className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] text-muted-foreground hover:bg-signal-soft hover:text-foreground" onClick={cancelAiDownload}>
+                  <X className="size-3.5" /> Cancel
+                </button>
+              )}
+              {st === "ready" && (
+                <button type="button" className="flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive" onClick={() => void removeAi()}>
+                  <Trash2 className="size-3.5" /> Remove
+                </button>
+              )}
+            </span>
+          </div>
+          {st === "downloading" && (
+            <div className="grid gap-1">
+              <div className="h-1.5 overflow-hidden rounded-full bg-[var(--hairline)]" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="Downloading photo restore">
+                <div className="h-full rounded-full bg-signal transition-[width] duration-300" style={{ width: `${pct}%` }} />
+              </div>
+              <span className="font-mono text-[11px] text-muted-foreground">{aiProgress ? `${mb(aiProgress.done)} of ${mb(aiProgress.total)}` : "Starting…"}</span>
+            </div>
+          )}
+          {st === "failed" && aiStatus?.state === "failed" && <p className="text-[12px] text-destructive">{aiStatus.message}</p>}
+          <p className="text-[11.5px] leading-snug text-muted-foreground">
+            {st === "ready" ? "Turn on AI in Dust & scratches (Page panel) for any photo. " : ""}
+            Models: crack finder from Microsoft's “Bringing Old Photos Back to Life” and MI-GAN fill by Picsart AI Research, both MIT licensed, checked against their published fingerprints.
+          </p>
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -436,6 +498,9 @@ function UpdatesPage() {
       </section>
       <section className="settings-card wide">
         <p>Scannix is free software under the GNU GPL, version 3 or later. It works offline, and your scans never leave this computer.</p>
+        <p className="text-[12px] text-muted-foreground">
+          Optional photo restore uses the crack finder from Microsoft's “Bringing Old Photos Back to Life” (MIT) and MI-GAN by Picsart AI Research (MIT), run with ONNX Runtime (MIT). MI-GAN learned from the Places365 research photo collection.
+        </p>
       </section>
     </div>
   );

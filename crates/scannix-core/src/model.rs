@@ -332,6 +332,9 @@ model! {
         /// Brush corrections to what dust & scratch removal fixes.
         #[serde(default)]
         pub restore_strokes: Vec<MaskStroke>,
+        /// Use the AI models (when downloaded) to find cracks and fill what's found.
+        #[serde(default)]
+        pub restore_ai: bool,
     }
 
     /// A brush stroke on the page (straightened and cropped, before quarter turns).
@@ -437,7 +440,7 @@ model! {
 
 impl Default for PageEdits {
     fn default() -> Self {
-        Self { quarter_turns: 0, deskew_deg: 0.0, crop: None, brightness: 0.0, contrast: 0.0, gamma: 1.0, whiten: false, revive: 0.0, clean_document: false, redactions: Vec::new(), restore: 0.0, restore_strokes: Vec::new() }
+        Self { quarter_turns: 0, deskew_deg: 0.0, crop: None, brightness: 0.0, contrast: 0.0, gamma: 1.0, whiten: false, revive: 0.0, clean_document: false, redactions: Vec::new(), restore: 0.0, restore_strokes: Vec::new(), restore_ai: false }
     }
 }
 

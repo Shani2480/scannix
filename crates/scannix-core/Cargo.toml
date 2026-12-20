@@ -14,6 +14,8 @@ escl = ["dep:reqwest", "dep:quick-xml", "dep:mdns-sd", "dep:bytes"]
 sane = ["dep:libloading"]
 # Derive specta::Type on the domain model so the Tauri shell can generate TypeScript bindings.
 specta = ["dep:specta", "dep:specta-typescript"]
+# Opt-in photo restore models (crack detector + MI-GAN fill) run with ONNX Runtime.
+ai = ["dep:ort", "dep:sha2", "escl"]
 
 [dependencies]
 async-trait.workspace = true
@@ -38,6 +40,8 @@ libloading = { workspace = true, optional = true }
 tempfile = "3"
 pdf-writer = "0.16.0"
 fax = "0.3.0"
+ort = { version = "=2.0.0-rc.15", optional = true, default-features = false, features = ["std", "download-binaries", "copy-dylibs", "api-24", "tls-rustls"] }
+sha2 = { version = "0.11", optional = true }
 tiff = "0.11.3"
 miniz_oxide = "0.9.1"
 regex = "1"

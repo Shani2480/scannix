@@ -234,8 +234,9 @@ function ItemsCard() {
 /** Dust & scratch removal: found by itself, touched up with a brush. */
 function RestoreCard() {
   const { doc, edits } = usePage();
-  const { setEdits, restoring, setRestoring, working, progress } = useApp();
+  const { setEdits, restoring, setRestoring, working, progress, aiStatus, openSettings } = useApp();
   const photo = doc?.kind === "photo";
+  const aiReady = aiStatus?.state === "ready";
   const hint = useHint("dust-scratches", "left", !!doc && photo && !!edits && !restoreIsOn(edits));
   if (!doc || !edits) return null;
   const busy = !!working || !!progress;
@@ -247,7 +248,7 @@ function RestoreCard() {
       icon={<Sparkles />}
       action={
         restoreIsOn(edits) && (
-          <button type="button" className="text-[11.5px] text-muted-foreground hover:text-foreground" disabled={busy} onClick={() => (setRestoring(false), setEdits({ restore: 0, restoreStrokes: [] }, "Undo dust & scratches"))}>
+          <button type="button" className="text-[11.5px] text-muted-foreground hover:text-foreground" disabled={busy} onClick={() => (setRestoring(false), setEdits({ restore: 0, restoreStrokes: [], restoreAi: false }, "Undo dust & scratches"))}>
             Reset
           </button>
         )
@@ -262,6 +263,24 @@ function RestoreCard() {
           <div className="animate-rise grid gap-1 border-l-2 border-[var(--hairline)] pl-3">
             <span className="text-[11.5px] text-muted-foreground">How closely to look</span>
             <Slider label="How closely to look" value={edits.restore} min={0.1} max={1} step={0.05} onChange={(v) => setEdits({ restore: v }, "Dust & scratches strength")} format={(v) => (v < 0.35 ? "Obvious" : v < 0.7 ? "Normal" : "Fine")} />
+            {aiReady ? (
+              <SettingRow
+                title={
+                  <span className="flex items-center gap-1.5">
+                    <Wand2 className="size-3.5 text-[var(--detect)]" /> Use AI
+                  </span>
+                }
+                hint="Also finds cracks and tears, and fills everything in with realistic detail. Takes a few seconds."
+              >
+                <Switch label="Use AI" checked={edits.restoreAi} onChange={(v) => setEdits({ restoreAi: v }, v ? "AI photo restore" : "Undo AI photo restore")} />
+              </SettingRow>
+            ) : (
+              photo && (
+                <button type="button" className="justify-self-start text-left text-[11.5px] text-muted-foreground underline decoration-[var(--hairline)] underline-offset-2 hover:text-foreground" onClick={() => openSettings("scanning")}>
+                  Cracks or tears? Optional AI photo restore can mend them…
+                </button>
+              )
+            )}
           </div>
         )}
       </div>

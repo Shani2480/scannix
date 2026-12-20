@@ -34,6 +34,9 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.11.0" date="2026-12-20">
+      <description><p>Optional AI photo restore: finds cracks and tears in old photos and fills them in realistically, on this computer.</p></description>
+    </release>
     <release version="0.10.0" date="2026-12-20">
       <description><p>Dust and scratch removal for old photos, with a brush to touch up what it finds.</p></description>
     </release>

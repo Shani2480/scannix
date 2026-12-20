@@ -149,5 +149,17 @@ debug builds with `SCANNIX_DEMO`).
   - I28 Brush strokes are bounded whatever the session file holds: the newest 500 strokes, 4000 points each, radius at most 10 % of the page, non-finite numbers dropped; the mask is computed at view size, never on the full scan in the app. Enforced: `restore.rs` `find_mask`, `paint_stroke`.
 - sinks: pixels of the shown and exported page; the scan itself is never changed.
 
+### S10 AI photo restore models (0.11.0)
+- paths: `crates/scannix-core/src/imaging/ai.rs`, `src-tauri/src/ai.rs`
+- reached by: the network (the model download from GitHub); the model files on disk (anyone who can write the user's data folder)
+- input: two ONNX files (~100 MB) downloaded over HTTPS; photos from the user's own scans
+- invariants:
+  - I29 Nothing is downloaded or loaded unless "Optional AI models" is on (off by default, asked in setup); turning it off unloads the models. Enforced: `src-tauri/src/ai.rs` `allowed`, `ai_status`, `ai_download`.
+  - I30 Each model's size and SHA-256 are pinned in the app; a download is hashed while it streams, written to a `.part` file and only renamed into place when it matches; every load re-reads and re-hashes the file and hands the runtime exactly those verified bytes (no check-then-open gap). Enforced: `ai.rs` `download`, `read_verified`, `load`.
+  - I31 The download only follows HTTPS redirects to github.com and *.githubusercontent.com (at most 5), never through a proxy setting it didn't ask for, with connect and total timeouts. Enforced: `ai.rs` `download`.
+  - I32 Photos never leave the computer: inference runs locally on the CPU and ONNX Runtime's telemetry is switched off. Enforced: `ai.rs` `env` (`with_telemetry(false)`).
+  - I33 Work stays bounded: detection at 256 px on the short side, fill on a copy at most 1280 px long, in 512 px tiles, with bounded caches (16 detections, 96 tiles). Enforced: `ai.rs` `detect`, `fill`.
+- sinks: pixels of the shown and exported page; the models folder under the app's data folder.
+
 ## Global invariants
 - G1 Nothing leaves the computer except requests to scanners the user uses and the update check. Enforced: no other network client in the code.

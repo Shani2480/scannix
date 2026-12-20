@@ -406,7 +406,7 @@ impl SessionStore {
         let raw = image::open(self.page_path(session, page, Rendition::Raw))?;
         let geometry = PageEdits { deskew_deg: edits.deskew_deg, crop: edits.crop, ..Default::default() };
         let img = render_view(&raw, &geometry).to_rgb8();
-        let mask = crate::imaging::restore::find_mask(&img, edits.restore, &edits.restore_strokes);
+        let mask = crate::imaging::restore::find_mask(&img, edits.restore, &edits.restore_strokes, edits.restore_ai);
         let rgba = image::RgbaImage::from_fn(mask.width(), mask.height(), |x, y| {
             image::Rgba(if mask.get_pixel(x, y).0[0] > 0 { [255, 98, 0, 190] } else { [0, 0, 0, 0] })
         });

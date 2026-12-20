@@ -3,6 +3,8 @@
 pub mod blank;
 pub mod clean;
 pub mod restore;
+#[cfg(feature = "ai")]
+pub mod ai;
 pub mod deskew;
 pub mod detect;
 pub mod edit;

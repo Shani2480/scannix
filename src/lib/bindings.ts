@@ -112,6 +112,13 @@ export const commands = {
 	 * `scanner-button` event.
 	 */
 	watchButtons: (scannerId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ButtonSupport>("watch_buttons", { scannerId }, options),
+	/** Where the models stand; loads them when they're on disk and allowed. */
+	aiStatus: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus>("ai_status", undefined, options),
+	/** Download (about 100 MB, progress as `ai-progress`), check and load the models. */
+	aiDownload: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus>("ai_download", undefined, options),
+	aiCancelDownload: (options?: InvokeOptions) => __TAURI_INVOKE<void>("ai_cancel_download", undefined, options),
+	/** Delete the downloaded models. */
+	aiRemove: (options?: InvokeOptions) => __TAURI_INVOKE<AiStatus>("ai_remove", undefined, options),
 	/** Write the export. Progress arrives on `channel`; `cancel_export` stops it between pages. */
 	startExport: (request: ExportRequest, channel: Channel<ExportEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ExportSummary>("start_export", { request, channel }, options),
 	cancelExport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_export", undefined, options),
@@ -166,6 +173,14 @@ export type AiOptions = {
 	/**  Revive the colour of photos cut from the glass. */
 	revivePhotos?: boolean,
 };
+
+export type AiStatus = 
+/**  "Optional AI models" is off. */
+{ state: "off" } | 
+/**  Allowed, not downloaded yet. */
+{ state: "absent"; bytes: number | null } | { state: "downloading" } | 
+/**  Downloaded and loaded. */
+{ state: "ready" } | { state: "failed"; message: string };
 
 export type AppInfo = {
 	version: string,
@@ -443,6 +458,8 @@ export type PageEdits = {
 	restore?: number | null,
 	/**  Brush corrections to what dust & scratch removal fixes. */
 	restoreStrokes?: MaskStroke[],
+	/**  Use the AI models (when downloaded) to find cracks and fill what's found. */
+	restoreAi?: boolean,
 };
 
 /**  Where a page came from. */

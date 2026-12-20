@@ -19,6 +19,8 @@ export interface Edits {
   restore: number;
   /** Brush corrections to what gets fixed. */
   restoreStrokes: MaskStroke[];
+  /** Use the AI models (when downloaded) for cracks and the fill. */
+  restoreAi: boolean;
 }
 
 export interface Rect {
@@ -43,6 +45,7 @@ export function fullEdits(e: Partial<PageEdits>): Edits {
     redactions: e.redactions ?? [],
     restore: e.restore ?? 0,
     restoreStrokes: e.restoreStrokes ?? [],
+    restoreAi: !!e.restoreAi,
   };
 }
 

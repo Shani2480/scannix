@@ -118,7 +118,7 @@ function ScannerStep() {
 }
 
 function ExtrasStep() {
-  const { settings, updateSettings } = useApp();
+  const { settings, updateSettings, setAiModels } = useApp();
   return (
     <div className="grid gap-2.5">
       <div className="rounded-xl border border-[var(--hairline)] p-3">
@@ -134,9 +134,9 @@ function ExtrasStep() {
       <div className="rounded-xl border border-[var(--hairline)] p-3">
         <SettingRow
           title={<span className="flex items-center gap-2"><Wand2 className="size-3.5 text-[var(--detect)]" />Optional AI models</span>}
-          hint="Lets Scannix download small extra models for hard pages. Straightening and splitting photos work without them. Off: nothing is ever downloaded."
+          hint="Photo restore for cracks and scratches on old photos: about 100 MB, downloaded once, runs on this computer. Off: nothing is ever downloaded."
         >
-          <Switch label="Optional AI models" checked={settings.aiModels} onChange={(v) => updateSettings({ aiModels: v })} />
+          <Switch label="Optional AI models" checked={settings.aiModels} onChange={(v) => void setAiModels(v)} />
         </SettingRow>
       </div>
       <p className="px-0.5 text-[11.5px] text-muted-foreground">Your scans never leave this computer. All of this can be changed later in Settings.</p>

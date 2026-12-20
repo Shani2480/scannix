@@ -144,8 +144,8 @@ Then the tablet mockup (design only), then macOS and Windows.
 
 ### 0.10: photo restore (opt-in AI)
 - ✅ Dust & scratch removal, classic: median-difference finder (texture-aware threshold, keeps small blobs on an even surround and long thin marks, ignores image edges), "How closely to look" slider, push-pull fill; See & touch up overlay (orange = fixed) with a Fix/Keep brush (E, [ ]); strokes follow tilt and crop; v0.10.0
-- ⬜ AI add-on (0.10.1, needs a go-ahead: adds the ONNX runtime, a model conversion and a public models release): Microsoft crack detector (MIT, converted to ONNX), MI-GAN fill (MIT, 28 MB); one "Photo restore" download (~60–90 MB) from Scannix's own GitHub models release, fingerprint-checked; CPU on Linux
-- ⬜ Offered in setup (Extras) and Settings; one-time hint for existing users; Places365 training-data note in About
+- ✅ AI add-on (v0.11.0): Microsoft's crack detector converted to ONNX (checkpoint verified byte-for-byte against the official release; float16 weights, 75 MB) and MI-GAN pipeline (28 MB), published as the `models-v1` prerelease (not "latest"); downloaded on opt-in, SHA-256 pinned and re-checked on load; ONNX Runtime (ort, static, telemetry off) on the CPU; detection at 256 px, crack-sized marks filled by MI-GAN in 512 px tiles on a ≤1280 px copy (specks keep the smooth fill), with detection and tile caches; Use AI switch per photo; Settings card with progress / Remove; setup Extras wording; credits in About
+- ✅ Offered in setup (Extras) and Settings; hint; Places365 training-data note in About
 
 ### After
 - ⬜ Tablet mockup (landscape and portrait, touch-sized), design only
@@ -157,6 +157,8 @@ Then the tablet mockup (design only), then macOS and Windows.
 - The SANE backend serialises calls through one lock; two SANE scanners can't scan at the same time.
 - Edits show at view size (2400 px) in the app; export applies them to the full scan.
 - Dust & scratches: faint marks on busy or dark areas are left for the "Fine" setting or the brush; big tears and missing corners need the AI add-on (fill from surroundings blurs large areas).
+- AI photo restore runs on the CPU only (a photo takes a few seconds; GPU via Core ML / DirectML comes with the macOS and Windows builds). On flat, computer-drawn colour the fill can leave a faint seam; on real photos it beats the smooth fill clearly.
+- Building now needs network access once for ONNX Runtime's prebuilt library (the Arch package builds with --locked instead of --frozen).
 - The PDF text layer uses the standard Helvetica font: letters outside Latin-1 become "?" in copied text.
 - WebP is written lossless (the image library has no lossy WebP encoder).
 - HTTPS scanners found on the network are trusted with a self-signed certificate (no worse than their plain HTTP); pinning the first certificate seen per scanner would be stronger.
