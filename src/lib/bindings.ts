@@ -221,7 +221,9 @@ export type BlankScore = {
 };
 
 /**  What listening to a scanner's buttons found. */
-export type ButtonSupport = { state: "off" } | { state: "listening" } | 
+export type ButtonSupport = { state: "off" } | 
+/**  `destination`: for network scanners, the name to pick on the scanner's panel. */
+{ state: "listening"; destination?: string | null } | 
 /**  The scanner (or its driver) doesn't report its buttons. */
 { state: "noButtons" } | 
 /**  scanbd is running and owns the buttons. */

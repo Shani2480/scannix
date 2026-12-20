@@ -34,6 +34,9 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.9.1" date="2026-12-20">
+      <description><p>The Scan button of network scanners (WS-Scan) can scan into Scannix.</p></description>
+    </release>
     <release version="0.9.0" date="2026-12-20">
       <description><p>A library of everything you exported, searchable by its text, and scanning with the scanner's own button.</p></description>
     </release>

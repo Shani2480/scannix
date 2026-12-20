@@ -7,6 +7,14 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.9.1",
+    date: "2026-12-20",
+    notes: [
+      "Network scanners: with “Scan when the scanner's button is pressed” on, Scannix appears on the scanner's panel as a place to send scans. Press Scan on the scanner, pick Scannix, and it scans into a new document. This works with scanners that support WS-Scan (many Brother, Canon, Epson, HP and Ricoh models).",
+      "While it's on, Scannix listens on your local network only for that scanner's message, and leaves the scanner's list again when you turn it off or quit.",
+    ],
+  },
+  {
     version: "0.9.0",
     date: "2026-12-20",
     notes: [

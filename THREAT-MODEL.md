@@ -131,5 +131,16 @@ debug builds with `SCANNIX_DEMO`).
   - I12 The webview runs under the CSP in `src-tauri/tauri.conf.json` `app.security.csp` (no remote scripts). Enforced: Tauri.
 - sinks: rendering of strings; calls to commands.
 
+### S8 WS-Scan listener (network scanner's Scan button, 0.9.1)
+- paths: `crates/scannix-core/src/backend/wsd.rs`, `src-tauri/src/buttons.rs`
+- reached by: P2 (the chosen network scanner); any host on the local network can try to connect while the setting is on
+- input: WS-Discovery ProbeMatches (UDP), metadata and subscription answers from the scanner, HTTP requests to the listener
+- invariants:
+  - I24 The listener runs only while "Scan when the scanner's button is pressed" is on for a network scanner (off by default), and stops (with Unsubscribe) when it's turned off, the scanner changes or the app quits. Enforced: `src-tauri/src/buttons.rs` `watch`, `ButtonWatch::stop`, `shutdown`.
+  - I25 The listener binds only the local address facing the scanner, hangs up on every peer but the scanner's IP, answers only `POST` to `/scannix/<random token>`, reads at most 16 KB of headers and 64 KB of body within 5 s, and serves 4 connections at a time. Enforced: `crates/scannix-core/src/backend/wsd.rs` `Listener`, `read_request`.
+  - I26 A press counts only for a `ScanAvailableEvent` whose echoed identifier (when present) is this subscription's secret; it only triggers a scan with the user's own settings, at most once per 3 s, never during a scan. Enforced: `wsd.rs` `is_scan_event`; `buttons.rs` `watch_network`.
+  - I27 SOAP requests go only to the scanner's own address (metadata services on other hosts are ignored), without proxy or redirects, with capped answers. Enforced: `wsd.rs` `scan_service`, `client`, `soap`.
+- sinks: a scan of the chosen scanner (as if Scan were clicked); the computer's short host name is sent to the scanner as the destination name.
+
 ## Global invariants
 - G1 Nothing leaves the computer except requests to scanners the user uses and the update check. Enforced: no other network client in the code.

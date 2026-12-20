@@ -15,6 +15,8 @@ use crate::{Error, Result};
 pub mod dedup;
 #[cfg(feature = "escl")]
 pub mod escl;
+#[cfg(feature = "escl")]
+pub mod wsd;
 pub mod mock;
 #[cfg(all(feature = "sane", target_os = "linux"))]
 pub mod sane;

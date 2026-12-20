@@ -147,8 +147,16 @@ pub fn run() {
             ));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Scannix");
+        .build(tauri::generate_context!())
+        .expect("error while starting Scannix")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                use tauri::Manager;
+                if let Some(state) = app.try_state::<state::AppState>() {
+                    state.buttons.shutdown();
+                }
+            }
+        });
 }
 
 #[cfg(test)]

@@ -140,7 +140,7 @@ Then the tablet mockup (design only), then macOS and Windows.
 ### 0.9: library and buttons
 - ✅ Scan library: every exported file recorded (text, kind, sender, date, 320 px thumbnail) in the app data folder; full view (Ctrl L, header button) with search over every word, kind chips with counts, snippets; open / show in folder through the backend by id only; moved or deleted files drop out; at most 10 000 files
 - ✅ Scanner buttons (SANE): sensor options read every 0.3 s on the chosen scanner while the setting is on (off by default); paused during scans; skipped while scanbd runs; commands share the watched device; a press scans into a new document (an empty current one is reused) with the current settings or a preset, toast plus taskbar attention; v0.9.0
-- ⬜ WS-Scan "scan to computer" listener (network scanners' Scan button), off by default, listens on the LAN; next, as 0.9.1
+- ✅ WS-Scan "scan to computer" (network scanners' Scan button): WS-Discovery probe, metadata Get, WS-Eventing Subscribe with a destination named "Scannix <host>", renew at half the expiry (subscribe again if the scanner forgot us), unsubscribe on stop and quit; HTTP listener on the address facing the scanner, scanner IP only, random path, small bodies; the scan itself runs over eSCL; v0.9.1
 
 ### 0.10: photo restore (opt-in AI)
 - ⬜ Dust & scratch removal: classic speck/scratch finder with strength and an editable mask, Microsoft crack detector (MIT, converted to ONNX), MI-GAN fill (MIT, 28 MB); one "Photo restore" download (~60–90 MB) from Scannix's own GitHub models release, fingerprint-checked; CPU on Linux
@@ -166,7 +166,8 @@ Then the tablet mockup (design only), then macOS and Windows.
 - Item finding needs some space between items and a lid that differs from them; on the preview (low dpi) small items close together may merge.
 - WebKitGTK can't nest `backdrop-filter`: dialogs and menus inside frosted bars are drawn solid.
 - Undo history lives in memory: it starts fresh after a restart (the session itself is kept).
-- Scanner buttons need a SANE driver that reports them as sensors (many USB scanners); network scanners need WS-Scan (0.9.1). Untested on a real scanner with buttons so far.
+- Scanner buttons need a SANE driver that reports them as sensors (many USB scanners); network scanners need WS-Scan. Both are tested against simulated devices only so far.
+- WS-Scan: the press starts an ordinary eSCL scan; Scannix doesn't fetch the scan over WS-Scan (CreateScanJob). A scanner that waits for that job may show "waiting for computer" until it times out. Firewalls that block incoming connections stop the scanner's message.
 - Black-out suggestions need Tesseract with the document's language; numbers split over two lines aren't found (draw a box).
 - Smart names read the first page of each file; a letterhead in a logo image (no text) gives no sender.
 - Floats in the generated TypeScript types are `number | null` (specta allows NaN → null).

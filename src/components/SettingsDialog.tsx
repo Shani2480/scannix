@@ -243,14 +243,19 @@ function ButtonsCard() {
   const { prefs, setPref, presets, buttonSupport, syncButtons, scanners } = useApp();
   const scanner = scanners.find((s) => s.id === prefs.scannerId);
   const hint = useHint("scanner-buttons", "left", !prefs.buttonScan);
+  const network = scanner?.transport === "escl" && !scanner.address?.startsWith("USB");
   const status = !prefs.buttonScan
     ? null
     : !scanner
       ? "Choose a scanner first."
       : buttonSupport?.state === "listening"
-        ? `Listening to ${scanner.name}. Press its Scan button to scan into a new document.`
+        ? buttonSupport.destination
+          ? `Listening to ${scanner.name}. On the scanner, press Scan and choose “${buttonSupport.destination}” as where to send it.`
+          : `Listening to ${scanner.name}. Press its Scan button to scan into a new document.`
         : buttonSupport?.state === "noButtons"
-          ? `${scanner.name} doesn't tell Scannix about its buttons. Network scanners usually only send scans to their own apps; many USB scanners work.`
+          ? network
+            ? `${scanner.name} didn't answer as a WS-Scan scanner, so its Scan button can't reach Scannix. Some scanners only send scans to their maker's app.`
+            : `${scanner.name} doesn't tell Scannix about its buttons. Many USB scanners do; this one's driver doesn't.`
           : buttonSupport?.state === "scanbd"
             ? "scanbd is running on this computer and already handles the scanner's buttons, so Scannix stays out of its way."
             : buttonSupport?.state === "failed"
@@ -262,7 +267,10 @@ function ButtonsCard() {
         <Keyboard className="size-4 text-[var(--detect)]" /> Scanner buttons
       </h4>
       {hint.bubble}
-      <SettingRow title={<span ref={hint.ref}>Scan when the scanner's button is pressed</span>} hint="While Scannix is open. Each press scans into a new document.">
+      <SettingRow
+        title={<span ref={hint.ref}>Scan when the scanner's button is pressed</span>}
+        hint={network ? "While Scannix is open. For a network scanner, Scannix listens on your local network for the scanner's message, and only accepts it from that scanner." : "While Scannix is open. Each press scans into a new document."}
+      >
         <Switch
           label="Scan when the scanner's button is pressed"
           checked={prefs.buttonScan}
