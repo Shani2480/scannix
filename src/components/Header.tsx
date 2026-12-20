@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Bookmark, BookmarkPlus, Check, ChevronDown, FileDown, Loader2, Monitor, Moon, Palette, Plus, Redo2, RefreshCw, Settings, Sun, Undo2, X } from "lucide-react";
+import { Bookmark, BookmarkPlus, Check, ChevronDown, FileDown, Library, Loader2, Monitor, Moon, Palette, Plus, Redo2, RefreshCw, Settings, Sun, Undo2, X } from "lucide-react";
 import type { ScannerInfo, ScannerStatus, WorkflowPreset } from "@/lib/bindings";
 import { releaseNotes } from "@/lib/releaseNotes";
 import { cn, plural } from "@/lib/utils";
@@ -417,6 +417,26 @@ function UndoRedo() {
   );
 }
 
+function LibraryButton() {
+  const { libraryOpen, setLibraryOpen } = useApp();
+  const hint = useHint("library", "bottom", !libraryOpen);
+  return (
+    <>
+      {hint.bubble}
+      <button
+        ref={hint.ref}
+        type="button"
+        onClick={() => setLibraryOpen(!libraryOpen)}
+        aria-pressed={libraryOpen}
+        title="Library: every file you exported (Ctrl L)"
+        className={cn("mr-1 flex h-8 items-center gap-1.5 rounded-lg border border-[var(--hairline)] px-3 text-[12.5px] transition-colors hover:bg-signal-soft", libraryOpen && "border-signal bg-signal-soft")}
+      >
+        <Library className="size-3.5 text-signal" /> Library
+      </button>
+    </>
+  );
+}
+
 function ExportButton() {
   const { setExportOpen, session, exporting, prefs } = useApp();
   const pages = session?.groups.reduce((n, g) => n + g.pages.length, 0) ?? 0;
@@ -452,6 +472,7 @@ export function Header() {
         <PresetPill />
       </div>
       <div className="flex items-center justify-end gap-1.5">
+        <LibraryButton />
         <ExportButton />
         <UndoRedo />
         <ViewMenu />

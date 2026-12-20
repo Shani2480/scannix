@@ -5,6 +5,7 @@ import {
   BookmarkPlus,
   Download,
   ExternalLink,
+  Keyboard,
   Loader2,
   Lock,
   Palette,
@@ -25,12 +26,13 @@ import { HINTS } from "@/lib/hints";
 import { cn } from "@/lib/utils";
 import { presetMatches, useApp, type Glass, type SettingsSection } from "@/store";
 import { Modal } from "./Modal";
+import { useHint } from "./Hint";
 import { LookPicker, SegTrack, SettingRow, Switch } from "./controls";
 
 const SECTIONS: { id: SettingsSection; label: string; icon: ReactNode; title: string; intro: string; keywords: string }[] = [
   { id: "appearance", label: "Appearance", icon: <Palette className="size-4" />, title: "Appearance", intro: "How Scannix looks. Changes apply at once.", keywords: "theme dark light glass transparency look" },
   { id: "scanning", label: "Scanning", icon: <SlidersHorizontal className="size-4" />, title: "Scanning", intro: "Presets and optional smart features.", keywords: "preset presets ai models smart split deskew straighten crop items ocr text tesseract language" },
-  { id: "scanners", label: "Scanners", icon: <ScanLine className="size-4" />, title: "Scanners", intro: "Scanners Scannix found, and the ones you added by address.", keywords: "scanner network usb sane address ip forget add" },
+  { id: "scanners", label: "Scanners", icon: <ScanLine className="size-4" />, title: "Scanners", intro: "Scanners Scannix found, the ones you added by address, and the scanner's own buttons.", keywords: "scanner network usb sane address ip forget add button buttons press" },
   { id: "hints", label: "Feature hints", icon: <Sparkles className="size-4" />, title: "Feature hints", intro: "Small “New: …” notes that point out features you may not know yet.", keywords: "hints tips new help" },
   { id: "updates", label: "Updates & about", icon: <Download className="size-4" />, title: "Updates & about", intro: "Version, what's new, and new releases.", keywords: "update version release notes about license" },
 ];
@@ -231,7 +233,66 @@ function ScannersPage() {
         </ul>
         {saneNote && <p>USB scanners that need a driver aren't available: {saneNote}.</p>}
       </section>
+      <ButtonsCard />
     </div>
+  );
+}
+
+/** Scan with a press of the scanner's own button. */
+function ButtonsCard() {
+  const { prefs, setPref, presets, buttonSupport, syncButtons, scanners } = useApp();
+  const scanner = scanners.find((s) => s.id === prefs.scannerId);
+  const hint = useHint("scanner-buttons", "left", !prefs.buttonScan);
+  const status = !prefs.buttonScan
+    ? null
+    : !scanner
+      ? "Choose a scanner first."
+      : buttonSupport?.state === "listening"
+        ? `Listening to ${scanner.name}. Press its Scan button to scan into a new document.`
+        : buttonSupport?.state === "noButtons"
+          ? `${scanner.name} doesn't tell Scannix about its buttons. Network scanners usually only send scans to their own apps; many USB scanners work.`
+          : buttonSupport?.state === "scanbd"
+            ? "scanbd is running on this computer and already handles the scanner's buttons, so Scannix stays out of its way."
+            : buttonSupport?.state === "failed"
+              ? `Couldn't listen to the buttons: ${buttonSupport.message}`
+              : "Checking the scanner…";
+  return (
+    <section className="settings-card wide">
+      <h4>
+        <Keyboard className="size-4 text-[var(--detect)]" /> Scanner buttons
+      </h4>
+      {hint.bubble}
+      <SettingRow title={<span ref={hint.ref}>Scan when the scanner's button is pressed</span>} hint="While Scannix is open. Each press scans into a new document.">
+        <Switch
+          label="Scan when the scanner's button is pressed"
+          checked={prefs.buttonScan}
+          onChange={(v) => {
+            setPref("buttonScan", v);
+            void syncButtons();
+          }}
+        />
+      </SettingRow>
+      {prefs.buttonScan && (
+        <div className="animate-rise grid gap-2 border-l-2 border-[var(--hairline)] pl-3">
+          <SettingRow title="Scan with" hint="A preset, or whatever is set in the Scan panel at that moment.">
+            <select className="field w-auto min-w-40" aria-label="Scan with" value={prefs.buttonPreset ?? ""} onChange={(e) => setPref("buttonPreset", e.target.value || null)}>
+              <option value="">Current settings</option>
+              {presets.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </SettingRow>
+          {status && (
+            <p className="flex items-start gap-1.5" role="status">
+              {buttonSupport?.state === "listening" && <span className="mt-1.5 size-2 shrink-0 animate-breathe rounded-full bg-[var(--detect)]" aria-hidden />}
+              {status}
+            </p>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 

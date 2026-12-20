@@ -12,6 +12,7 @@ import { SettingsDialog } from "@/components/SettingsDialog";
 import { SetupDialog } from "@/components/SetupDialog";
 import { WhatsNewDialog } from "@/components/WhatsNewDialog";
 import { ExportDialog } from "@/components/ExportDialog";
+import { LibraryView } from "@/components/LibraryView";
 
 /** Applies theme and glass level to <html>. */
 function useAppearance() {
@@ -53,7 +54,12 @@ function useShortcuts() {
         else s.openSettings();
         return;
       }
-      if ((e.target as HTMLElement).closest("input, select, textarea, [role=dialog], [role=menu]") || dialog || s.settingsSection) return;
+      if (mod && e.key.toLowerCase() === "l" && !dialog && !s.settingsSection) {
+        e.preventDefault();
+        s.setLibraryOpen(!s.libraryOpen);
+        return;
+      }
+      if ((e.target as HTMLElement).closest("input, select, textarea, [role=dialog], [role=menu]") || dialog || s.settingsSection || s.libraryOpen) return;
       const key = e.key.toLowerCase();
       if (mod && key === "z" && !e.shiftKey) {
         e.preventDefault();
@@ -106,6 +112,7 @@ function useShortcuts() {
 export default function App() {
   const init = useApp((s) => s.init);
   const theme = useApp((s) => s.prefs.theme);
+  const libraryOpen = useApp((s) => s.libraryOpen);
   useEffect(() => {
     void init();
   }, [init]);
@@ -117,9 +124,15 @@ export default function App() {
     <div className="ambient flex h-full flex-col text-foreground">
       <Header />
       <div className="flex min-h-0 flex-1 gap-2 p-2">
-        <GroupsSidebar />
-        <PageCanvas />
-        <Inspector />
+        {libraryOpen ? (
+          <LibraryView />
+        ) : (
+          <>
+            <GroupsSidebar />
+            <PageCanvas />
+            <Inspector />
+          </>
+        )}
       </div>
       <FlipDialog />
       <SetupDialog />

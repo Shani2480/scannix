@@ -1,7 +1,8 @@
 //! `scannix://localhost/<page-id>/<thumb|view|original|uncropped>`: serves page images of the
 //! open session. `thumb` and `view` are files; `original` (the scan as it came, only turned) and
 //! `uncropped` (all edits but the crop) are made on demand. Only pages in the current session, plus
-//! `/preview` (the latest flatbed preview), are reachable; nothing else on disk.
+//! `/preview` (the latest flatbed preview) and `/library/<id>` (thumbnails of exported files the
+//! library knows), are reachable; nothing else on disk.
 
 use scannix_core::model::PageEdits;
 use scannix_core::session::Rendition;
@@ -30,6 +31,18 @@ async fn serve<R: Runtime>(app: &tauri::AppHandle<R>, path: &str) -> Result<Resp
         return Response::builder()
             .header(header::CONTENT_TYPE, "image/jpeg")
             .header(header::CACHE_CONTROL, "no-store")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(bytes)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    // `/library/<id>`: the thumbnail of an exported file (only ids the library knows).
+    if let Some(id) = path.trim_matches('/').strip_prefix("library/") {
+        let id = Uuid::parse_str(id).map_err(|_| StatusCode::BAD_REQUEST)?;
+        let lib = app.state::<AppState>().library.clone();
+        let bytes = tokio::task::spawn_blocking(move || lib.thumb(id)).await.ok().flatten().ok_or(StatusCode::NOT_FOUND)?;
+        return Response::builder()
+            .header(header::CONTENT_TYPE, "image/jpeg")
+            .header(header::CACHE_CONTROL, "max-age=31536000, immutable")
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
             .body(bytes)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);

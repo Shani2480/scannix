@@ -96,6 +96,22 @@ export const commands = {
 	 * suggest boxes to black out. Nothing changes until the user accepts them.
 	 */
 	suggestRedactions: (page: string, languages: string, options?: InvokeOptions) => __TAURI_INVOKE<Redaction[]>("suggest_redactions", { page, languages }, options),
+	/**
+	 * Exported files matching `query` (every word) and `kind`, newest first. Files that were moved
+	 * or deleted leave the library here.
+	 */
+	libraryList: (query: string, kind: string | null, options?: InvokeOptions) => __TAURI_INVOKE<LibraryEntry[]>("library_list", { query, kind }, options),
+	/** Open an exported file in its usual app. Only files the library recorded can be opened. */
+	libraryOpen: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("library_open", { id }, options),
+	/** Show an exported file in the file manager. */
+	libraryReveal: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("library_reveal", { id }, options),
+	/** Take a file out of the library; the file itself stays where it is. */
+	libraryForget: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("library_forget", { id }, options),
+	/**
+	 * Listen to a scanner's buttons while Scannix is open (`None` stops). A press arrives as a
+	 * `scanner-button` event.
+	 */
+	watchButtons: (scannerId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<ButtonSupport>("watch_buttons", { scannerId }, options),
 	/** Write the export. Progress arrives on `channel`; `cancel_export` stops it between pages. */
 	startExport: (request: ExportRequest, channel: Channel<ExportEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ExportSummary>("start_export", { request, channel }, options),
 	cancelExport: (options?: InvokeOptions) => __TAURI_INVOKE<void>("cancel_export", undefined, options),
@@ -203,6 +219,13 @@ export type BlankScore = {
 	lumaStddev: number | null,
 	isBlank: boolean,
 };
+
+/**  What listening to a scanner's buttons found. */
+export type ButtonSupport = { state: "off" } | { state: "listening" } | 
+/**  The scanner (or its driver) doesn't report its buttons. */
+{ state: "noButtons" } | 
+/**  scanbd is running and owns the buttons. */
+{ state: "scanbd" } | { state: "failed"; message: string };
 
 export type ColorMode = "color" | "grayscale" | 
 /**  1-bit black and white. */
@@ -325,6 +348,29 @@ export type InputSource = "flatbed" |
 
 /**  What a page or detected item looks like. */
 export type ItemKind = "document" | "photo" | "receipt" | "card" | "unknown";
+
+/**  One exported file. */
+export type LibraryEntry = {
+	id: string,
+	/**  Absolute path of the file. */
+	path: string,
+	/**  The file name, without the folder. */
+	name: string,
+	/**  The document's name in Scannix when it was exported. */
+	document: string,
+	pages: number,
+	/**  When it was exported (RFC 3339). */
+	exported: string,
+	/**  Invoice, Receipt, Letter, Photo or Document. */
+	kind: string,
+	sender?: string | null,
+	/**  The date written on the document (YYYY-MM-DD), when one was found. */
+	docDate?: string | null,
+	/**  The recognised text (may be empty); left out of listings, see `snippet`. */
+	text?: string,
+	/**  A line of the text around the search words, for listings. */
+	snippet?: string | null,
+};
 
 /**  What the installed Tesseract can do. */
 export type OcrSupport = {

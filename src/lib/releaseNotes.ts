@@ -7,6 +7,15 @@ export interface ReleaseNote {
 
 export const releaseNotes: ReleaseNote[] = [
   {
+    version: "0.9.0",
+    date: "2026-12-20",
+    notes: [
+      "Library (Ctrl L): every file you export is kept in one list with a thumbnail, its sender, date and kind. Search finds words inside the documents too; open a file or show it in its folder with one click.",
+      "Files you move or delete leave the library by themselves, and taking one out of the list never touches the file.",
+      "Scanner buttons: turn on “Scan when the scanner's button is pressed” in Settings › Scanners, and a press on the scanner scans into a new document, with the current settings or a preset. Works while Scannix is open, with USB scanners whose driver reports its buttons.",
+    ],
+  },
+  {
     version: "0.8.0",
     date: "2026-12-20",
     notes: [

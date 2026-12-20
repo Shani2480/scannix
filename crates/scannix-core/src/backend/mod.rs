@@ -58,6 +58,11 @@ pub trait ScannerDevice: Send + Sync {
     /// The user confirmed they turned the stack over (manual duplex). Real devices can't tell and
     /// ignore it; the mock uses it to deliver the backs on the next feeder job.
     fn notify_stack_flipped(&self) {}
+    /// Buttons on the scanner that are held down right now, by name ("scan", "email" …).
+    /// `None`: this scanner doesn't report its buttons. Never interrupts a scan (empty while busy).
+    async fn pressed_buttons(&self) -> Result<Option<Vec<String>>> {
+        Ok(None)
+    }
 }
 
 /// A running scan.

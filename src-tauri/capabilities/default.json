@@ -18,6 +18,7 @@
       ]
     },
     "dialog:allow-open",
-    "opener:allow-reveal-item-in-dir"
+    "opener:allow-reveal-item-in-dir",
+    "core:window:allow-request-user-attention"
   ]
 }

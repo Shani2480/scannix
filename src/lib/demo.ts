@@ -125,6 +125,27 @@ export async function runDemo(name: string) {
     s.setPref("exportFolder", "/home/alex/Documents/Scans");
     s.setPref("exportOptions", { ...s.prefs.exportOptions, mode: "perGroup", filenameTemplate: "{doc-date} {sender} {kind}" });
     useApp.setState({ exportOpen: true });
+  } else if (script === "library") {
+    // Two exports into the throwaway demo home (HOME points at a scratch folder), then the Library.
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "adfDuplex", dpi: 150, skipBlanks: true, grouping: "blankSeparator" });
+    await s.scan();
+    s.setPref("exportFolder", null);
+    s.setPref("exportOptions", { ...s.prefs.exportOptions, mode: "perGroup", format: "pdf" });
+    await useApp.getState().runExport();
+    s.setPref("exportOptions", { ...useApp.getState().prefs.exportOptions, mode: "perPage", format: "jpeg" });
+    await useApp.getState().runExport();
+    useApp.getState().setLibraryOpen(true);
+  } else if (script === "buttons") {
+    // Run with SCANNIX_FAKE_BUTTON=<seconds>: the virtual scanner's Scan button is pressed.
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ source: "adf", dpi: 150, skipBlanks: true, buttonScan: true });
+    await useApp.getState().syncButtons();
+  } else if (script === "buttons-settings") {
+    await s.selectScanner("mock:duo");
+    s.setPrefs({ buttonScan: true });
+    await useApp.getState().syncButtons();
+    useApp.getState().openSettings("scanners");
   } else if (script === "network") {
     await s.addScanner(FAKE_ESCL, false);
     s.setPref("source", "adfDuplex");

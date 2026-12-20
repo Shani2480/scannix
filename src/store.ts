@@ -16,6 +16,7 @@ import {
   type HistoryState,
   type OcrSupport,
   type Redaction,
+  type ButtonSupport,
   type InputSource,
   type PaperSize,
   type Preview,
@@ -39,6 +40,9 @@ export type GroupingKind = GroupingRule["kind"];
 export type PaperKind = PaperSize["kind"];
 export type SettingsSection = "appearance" | "scanning" | "scanners" | "hints" | "updates";
 export type InspectorTab = "scan" | "page";
+/** The scanner-button listener is registered once (init can run twice in development). */
+let buttonListener = false;
+
 export type PageTool = "straighten" | "detect" | "split" | "ocr" | "orient" | "redact-find";
 
 /** The Tesseract language to use: the chosen one if installed, else English, else the first. */
@@ -81,6 +85,10 @@ export interface ScanPrefs {
   ocrLanguage: string | null;
   /** Sender names corrected in smart file names, by what the sender was recognised by. */
   senders: Record<string, string>;
+  /** Scan when a button on the scanner is pressed (while Scannix is open). */
+  buttonScan: boolean;
+  /** Preset a button press scans with; null = the current settings. */
+  buttonPreset: string | null;
   /** Millimetre rulers along the canvas. */
   rulers: boolean;
   /** Last export choices (Quick export repeats them). */
@@ -114,6 +122,8 @@ export const DEFAULT_PREFS: ScanPrefs = {
   splitByKind: false,
   ocrLanguage: null,
   senders: {},
+  buttonScan: false,
+  buttonPreset: null,
   rulers: false,
   exportOptions: {
     format: "pdf",
@@ -235,6 +245,10 @@ interface AppStore {
   /** A page tool is working. */
   working: PageTool | null;
   exportOpen: boolean;
+  /** The Library view (every exported file) takes the place of the scanning screen. */
+  libraryOpen: boolean;
+  /** What listening to the scanner's buttons found (null: not asked yet). */
+  buttonSupport: ButtonSupport | null;
   /** A running export: pages done of all. */
   exporting: { done: number; pages: number; files: number } | null;
   lastExport: ExportSummary | null;
@@ -312,6 +326,11 @@ interface AppStore {
   readText: () => Promise<void>;
   turnUpright: () => Promise<void>;
   setExportOpen: (open: boolean) => void;
+  setLibraryOpen: (open: boolean) => void;
+  /** Listen to the chosen scanner's buttons when button scanning is on (or stop). */
+  syncButtons: () => Promise<void>;
+  /** A button on the scanner was pressed: scan into a new document. */
+  onScannerButton: (press: { scannerId: string; button: string }) => Promise<void>;
   /** Groups an export covers with the current scope. */
   exportGroups: () => string[];
   runExport: () => Promise<void>;
@@ -537,6 +556,8 @@ export const useApp = create<AppStore>((set, get) => {
     working: null,
     draft: null,
     exportOpen: false,
+    libraryOpen: false,
+    buttonSupport: null,
     exporting: null,
     lastExport: null,
 
@@ -593,6 +614,11 @@ export const useApp = create<AppStore>((set, get) => {
       void commands.ocrSupport().then((ocr) => set({ ocr }), () => set({ ocr: null }));
       // The session shows at once; the network search takes a moment.
       await get().refreshScanners();
+      if (!buttonListener) {
+        buttonListener = true;
+        void import("@tauri-apps/api/event").then(({ listen }) => listen<{ scannerId: string; button: string }>("scanner-button", (e) => void get().onScannerButton(e.payload)));
+      }
+      void get().syncButtons();
       if (info.demo) void import("@/lib/demo").then((m) => m.runDemo(info.demo!));
       else if (settings.checkUpdates && !import.meta.env.DEV) window.setTimeout(() => void get().checkForUpdates(false), 4000);
     },
@@ -750,6 +776,7 @@ export const useApp = create<AppStore>((set, get) => {
         set({ preview: null, previewOpen: false, area: null, areaFromItems: false, previewSkipped: [], pendingFit: null, failure: null });
       }
       get().setPref("scannerId", id);
+      if (get().prefs.buttonScan) void get().syncButtons();
       try {
         const caps = await commands.scannerCapabilities(id);
         set({ caps });
@@ -1103,6 +1130,37 @@ export const useApp = create<AppStore>((set, get) => {
     },
 
     setExportOpen: (open) => set({ exportOpen: open }),
+
+    setLibraryOpen: (open) => set({ libraryOpen: open, cropping: false, redacting: false, comparing: false }),
+
+    syncButtons: async () => {
+      const { prefs } = get();
+      const want = prefs.buttonScan && prefs.scannerId ? prefs.scannerId : null;
+      if (!want && get().buttonSupport?.state === "off") return;
+      const support = await commands.watchButtons(want);
+      set({ buttonSupport: support });
+    },
+
+    onScannerButton: async (press) => {
+      const s = get();
+      if (!s.prefs.buttonScan || press.scannerId !== s.prefs.scannerId) return;
+      const busy = !!s.progress || s.awaitingFlip !== null || !!s.exporting || s.setupOpen;
+      if (busy) {
+        toast("Scanner button pressed", { description: "Scannix is busy right now. Press it again when this is done." });
+        return;
+      }
+      const preset = s.presets.find((p) => p.id === s.prefs.buttonPreset) ?? null;
+      if (preset) s.applyPreset(preset);
+      set({ libraryOpen: false, exportOpen: false, previewOpen: false });
+      const label = new Date().toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+      // An empty current document is used as it is; otherwise a new one.
+      const name = `${preset?.name ?? "Button scan"} ${label}`;
+      const active = get().session?.groups.find((g) => g.id === get().session?.activeGroup);
+      await get().edit(() => (active && !active.pages.length ? commands.renameGroup(active.id, name) : commands.createGroup(name)));
+      toast(`Scanning from the scanner's ${press.button === "scan" ? "Scan" : press.button} button`, { description: preset ? `With ${preset.name}, into a new document.` : "Into a new document." });
+      void import("@tauri-apps/api/window").then(({ getCurrentWindow, UserAttentionType }) => getCurrentWindow().requestUserAttention(UserAttentionType.Informational)).catch(() => {});
+      await get().scan();
+    },
 
     exportGroups: () => {
       const { session, selectedPage, prefs } = get();

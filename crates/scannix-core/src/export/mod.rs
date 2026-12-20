@@ -203,7 +203,15 @@ fn page_size_pt(img: &DynamicImage, p: &PageDocument, paper: PaperSize) -> (f32,
 }
 
 /// Write the files; `emit` hears about progress. Stops between pages when `cancel` fires.
-pub fn run(store: &SessionStore, session: &Session, req: &ExportRequest, cancel: &CancellationToken, emit: &dyn Fn(ExportEvent)) -> Result<ExportSummary> {
+/// Each finished file is recorded in `library` when one is given.
+pub fn run(
+    store: &SessionStore,
+    session: &Session,
+    req: &ExportRequest,
+    cancel: &CancellationToken,
+    emit: &dyn Fn(ExportEvent),
+    library: Option<&crate::library::Library>,
+) -> Result<ExportSummary> {
     let o = &req.options;
     let folder = PathBuf::from(&req.folder);
     if !folder.is_absolute() {
@@ -248,12 +256,22 @@ pub fn run(store: &SessionStore, session: &Session, req: &ExportRequest, cancel:
         let path = out.path.clone();
         let mut pdf_pages = Vec::new();
         let mut tiff_pages: Vec<(DynamicImage, u32, bool)> = Vec::new();
+        // For the library: a thumbnail of the first page and the text read for a PDF text layer.
+        let mut thumb = Vec::new();
+        let mut layer_text: Vec<String> = Vec::new();
         for p in &file.pages {
             if cancel.is_cancelled() {
                 return Ok(summary(written, done, true));
             }
             let raw = image::open(store.page_path(session.id, p.id, Rendition::Raw))?;
             let img = apply_edits(&raw, &p.edits);
+            if library.is_some() && thumb.is_empty() {
+                let mut out = std::io::Cursor::new(Vec::new());
+                let small = img.thumbnail(320, 320).to_rgb8();
+                if small.write_with_encoder(JpegEncoder::new_with_quality(&mut out, 80)).is_ok() {
+                    thumb = out.into_inner();
+                }
+            }
             match o.format {
                 ExportFormat::Pdf => {
                     // "Black and white" (fax) turns every page into 1-bit ink on paper.
@@ -269,6 +287,9 @@ pub fn run(store: &SessionStore, session: &Session, req: &ExportRequest, cancel:
                         ),
                         _ => Vec::new(),
                     };
+                    if p.ocr_text.is_none() && !words.is_empty() {
+                        layer_text.push(words.iter().map(|w| w.text.as_str()).collect::<Vec<_>>().join(" "));
+                    }
                     pdf_pages.push(pdf::PdfPage {
                         size_pt: page_size_pt(&img, p, o.pdf.page_size),
                         image: pdf::encode(&img, is_gray(p), compression, o.pdf.jpeg_quality)?,
@@ -306,6 +327,27 @@ pub fn run(store: &SessionStore, session: &Session, req: &ExportRequest, cancel:
         out.finished = true;
         let shown = path.to_string_lossy().into_owned();
         emit(ExportEvent::FileWritten { path: shown.clone() });
+        if let Some(lib) = library {
+            let f = file.facts.clone().unwrap_or_else(|| facts::of(&file.pages, &req.senders));
+            let mut text: Vec<String> = file.pages.iter().filter_map(|p| p.ocr_text.clone()).collect();
+            text.extend(layer_text);
+            let entry = crate::library::LibraryEntry {
+                id: uuid::Uuid::new_v4(),
+                name: path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                path: shown.clone(),
+                document: file.sections.first().map(|s| s.0.clone()).unwrap_or_default(),
+                pages: file.pages.len() as u32,
+                exported: Local::now().to_rfc3339(),
+                kind: f.kind.to_string(),
+                sender: f.sender,
+                doc_date: f.date.map(|d| d.format("%Y-%m-%d").to_string()),
+                text: text.join("\n"),
+                snippet: None,
+            };
+            if let Err(e) = lib.add(vec![crate::library::NewEntry { entry, thumb }]) {
+                tracing::warn!("couldn't record the export in the library: {e}");
+            }
+        }
         written.push(shown);
     }
     Ok(summary(written, done, false))
@@ -387,8 +429,13 @@ mod tests {
         let out = tmp.path().join("out");
         let req = ExportRequest { groups: vec![], options, folder: out.to_string_lossy().into(), ocr_language: None, senders: Default::default() };
         let events = std::sync::Mutex::new(Vec::new());
-        let sum = run(&store, &s, &req, &CancellationToken::new(), &|e| events.lock().unwrap().push(e)).unwrap();
+        let lib = crate::library::Library::open(Some(tmp.path().join("library")));
+        let sum = run(&store, &s, &req, &CancellationToken::new(), &|e| events.lock().unwrap().push(e), Some(&lib)).unwrap();
         let ev = events.into_inner().unwrap();
+        // Every file written is in the library, with a thumbnail.
+        let listed = lib.list("", None).unwrap();
+        assert_eq!(listed.len(), sum.files.len());
+        assert!(listed.iter().all(|e| sum.files.contains(&e.path) && lib.thumb_path(e.id).unwrap().is_file()));
         assert_eq!(ev.first(), Some(&ExportEvent::Started { files: sum.files.len() as u32, pages: 4 }));
         assert_eq!(sum.pages, 4);
         (tmp, sum)
@@ -444,7 +491,7 @@ mod tests {
         fs::write(out.join("Letters.pdf"), b"mine").unwrap();
         let options = ExportOptions { filename_template: "{group}".into(), ..Default::default() };
         let req = ExportRequest { groups: vec![s.groups[1].id], options, folder: out.to_string_lossy().into(), ocr_language: None, senders: Default::default() };
-        let sum = run(&store, &s, &req, &CancellationToken::new(), &|_| {}).unwrap();
+        let sum = run(&store, &s, &req, &CancellationToken::new(), &|_| {}, None).unwrap();
         assert_eq!(names(&sum), vec!["Letters (2).pdf"]);
         assert_eq!(fs::read(out.join("Letters.pdf")).unwrap(), b"mine");
     }
@@ -460,7 +507,7 @@ mod tests {
         std::os::unix::fs::symlink(&victim, out.join("Letters.pdf")).unwrap();
         let options = ExportOptions { filename_template: "{group}".into(), ..Default::default() };
         let req = ExportRequest { groups: vec![s.groups[1].id], options, folder: out.to_string_lossy().into(), ocr_language: None, senders: Default::default() };
-        let sum = run(&store, &s, &req, &CancellationToken::new(), &|_| {}).unwrap();
+        let sum = run(&store, &s, &req, &CancellationToken::new(), &|_| {}, None).unwrap();
         assert_eq!(names(&sum), vec!["Letters (2).pdf"]);
         assert_eq!(fs::read(&victim).unwrap(), b"keep me");
     }
@@ -471,7 +518,7 @@ mod tests {
         let req = ExportRequest { groups: vec![], options: ExportOptions::default(), folder: tmp.path().join("o").to_string_lossy().into(), ocr_language: None, senders: Default::default() };
         let cancel = CancellationToken::new();
         cancel.cancel();
-        let sum = run(&store, &s, &req, &cancel, &|_| {}).unwrap();
+        let sum = run(&store, &s, &req, &cancel, &|_| {}, None).unwrap();
         assert!(sum.cancelled && sum.files.is_empty());
     }
 }

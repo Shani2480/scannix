@@ -138,8 +138,9 @@ Then the tablet mockup (design only), then macOS and Windows.
 - ✅ Webcams and other video devices (SANE v4l, gphoto2 …, also via `net:`) left out of the scanner list
 
 ### 0.9: library and buttons
-- ⬜ Scan library: every export recorded with its text, kind, sender and date; full view (Ctrl L) with search, filter chips and thumbnails; open / show in folder; missing files drop out
-- ⬜ Scanner buttons: SANE sensor polling while the app is open (released during scans, backs off when scanbd runs); WS-Scan "scan to computer" listener, off by default (listens on the LAN); a press scans with a chosen preset into a new document, with a notification
+- ✅ Scan library: every exported file recorded (text, kind, sender, date, 320 px thumbnail) in the app data folder; full view (Ctrl L, header button) with search over every word, kind chips with counts, snippets; open / show in folder through the backend by id only; moved or deleted files drop out; at most 10 000 files
+- ✅ Scanner buttons (SANE): sensor options read every 0.3 s on the chosen scanner while the setting is on (off by default); paused during scans; skipped while scanbd runs; commands share the watched device; a press scans into a new document (an empty current one is reused) with the current settings or a preset, toast plus taskbar attention; v0.9.0
+- ⬜ WS-Scan "scan to computer" listener (network scanners' Scan button), off by default, listens on the LAN; next, as 0.9.1
 
 ### 0.10: photo restore (opt-in AI)
 - ⬜ Dust & scratch removal: classic speck/scratch finder with strength and an editable mask, Microsoft crack detector (MIT, converted to ONNX), MI-GAN fill (MIT, 28 MB); one "Photo restore" download (~60–90 MB) from Scannix's own GitHub models release, fingerprint-checked; CPU on Linux
@@ -165,6 +166,7 @@ Then the tablet mockup (design only), then macOS and Windows.
 - Item finding needs some space between items and a lid that differs from them; on the preview (low dpi) small items close together may merge.
 - WebKitGTK can't nest `backdrop-filter`: dialogs and menus inside frosted bars are drawn solid.
 - Undo history lives in memory: it starts fresh after a restart (the session itself is kept).
+- Scanner buttons need a SANE driver that reports them as sensors (many USB scanners); network scanners need WS-Scan (0.9.1). Untested on a real scanner with buttons so far.
 - Black-out suggestions need Tesseract with the document's language; numbers split over two lines aren't found (draw a box).
 - Smart names read the first page of each file; a letterhead in a logo image (no text) gives no sender.
 - Floats in the generated TypeScript types are `number | null` (specta allows NaN → null).

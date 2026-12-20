@@ -1,5 +1,6 @@
 //! Tauri shell: wires `scannix-core` to the web UI. No scanning logic lives here.
 
+mod buttons;
 mod commands;
 mod images;
 mod state;
@@ -67,6 +68,11 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::default_export_folder,
         commands::export_plan,
         commands::suggest_redactions,
+        commands::library_list,
+        commands::library_open,
+        commands::library_reveal,
+        commands::library_forget,
+        commands::watch_buttons,
         commands::start_export,
         commands::cancel_export,
     ])
@@ -136,6 +142,8 @@ pub fn run() {
                 ScanContext { store, session: Arc::new(tokio::sync::Mutex::new(session)) },
                 settings,
                 presets,
+                // Demo runs keep their library in memory: screenshots never show real files.
+                scannix_core::library::Library::open((!demo).then(|| app.path().app_data_dir().map(|d| d.join("library"))).transpose()?),
             ));
             Ok(())
         })

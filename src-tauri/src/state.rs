@@ -25,6 +25,10 @@ pub struct AppState {
     pub presets: JsonFile<PresetList>,
     /// Cancels the running export, if any.
     pub export: Mutex<Option<CancellationToken>>,
+    /// Every file exported, to find it again.
+    pub library: Arc<scannix_core::library::Library>,
+    /// Listening to the chosen scanner's buttons.
+    pub buttons: crate::buttons::ButtonWatch,
 }
 
 impl AppState {
@@ -34,6 +38,7 @@ impl AppState {
         ctx: ScanContext,
         settings: JsonFile<AppSettings>,
         presets: JsonFile<PresetList>,
+        library: scannix_core::library::Library,
     ) -> Self {
         Self {
             registry,
@@ -46,7 +51,19 @@ impl AppState {
             settings,
             presets,
             export: Mutex::new(None),
+            library: Arc::new(library),
+            buttons: Default::default(),
         }
+    }
+
+    /// Open a scanner: the one being listened to for buttons is shared, not opened twice.
+    pub async fn device(&self, id: &str) -> scannix_core::Result<Arc<dyn scannix_core::backend::ScannerDevice>> {
+        if let Some((watched, d)) = &*self.buttons.watched.lock().await
+            && watched == id
+        {
+            return Ok(d.clone());
+        }
+        self.registry.open(id).await
     }
 
     /// Claim the scanner for a new job; fails if one is running.

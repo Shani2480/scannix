@@ -262,10 +262,12 @@ html[data-glass="opaque"] .dialog-backdrop {
 }
 
 /* The settings search pill shows focus on the whole pill, not on the bare input inside it. */
-.settings-search input:focus-visible {
+.settings-search input:focus-visible,
+.library-search input:focus-visible {
   outline: none;
 }
-.settings-search:focus-within {
+.settings-search:focus-within,
+.library-search:focus-within {
   box-shadow: 0 0 0 3px var(--ring);
 }
 

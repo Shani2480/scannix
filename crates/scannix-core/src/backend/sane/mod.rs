@@ -220,6 +220,28 @@ impl ScannerDevice for SaneDevice {
         Ok(if self.busy.load(Ordering::Relaxed) { ScannerStatus::Processing } else { ScannerStatus::Idle })
     }
 
+    async fn pressed_buttons(&self) -> Result<Option<Vec<String>>> {
+        if self.busy.load(Ordering::SeqCst) {
+            return Ok(Some(Vec::new()));
+        }
+        let h = self.handle().await?;
+        let busy = self.busy.clone();
+        blocking(move || {
+            let _g = h.lib.lock.lock().unwrap();
+            // A scan may have started while we waited for the lock: never touch its options.
+            if busy.load(Ordering::SeqCst) {
+                return Ok(Some(Vec::new()));
+            }
+            let set = OptionSet::new(&h);
+            let sensors = set.sensors();
+            if sensors.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(sensors.into_iter().filter(|(_, d)| set.get_num(d).is_ok_and(|v| v != 0.0)).map(|(n, _)| n).collect()))
+        })
+        .await
+    }
+
     async fn start_job(&self, settings: &ScanSettings) -> Result<Box<dyn ScanJob>> {
         let caps = self.sane_caps().await?;
         let src = caps.source(settings.source).ok_or_else(|| Error::Unsupported(format!("{:?}", settings.source)))?.clone();

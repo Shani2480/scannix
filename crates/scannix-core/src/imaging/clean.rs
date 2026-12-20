@@ -86,8 +86,8 @@ pub fn clean_document(img: &mut RgbImage) {
         (t.powf(1.35) * 255.0).round() as u8
     });
     for (x, y, p) in img.enumerate_pixels_mut() {
-        for c in 0..3 {
-            let paper = (bg[c].get_pixel(x, y).0[0] as f32).max(24.0);
+        for (c, plane) in bg.iter().enumerate() {
+            let paper = (plane.get_pixel(x, y).0[0] as f32).max(24.0);
             let ratio = (p.0[c] as f32 / paper).min(1.0);
             p.0[c] = curve[(ratio * 255.0).round() as usize];
         }

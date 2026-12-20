@@ -201,6 +201,19 @@ impl ScannerDevice for MockScanner {
         }))
     }
 
+    /// Debug builds with `SCANNIX_FAKE_BUTTON=<seconds>`: the Scan button is pressed once every
+    /// that many seconds (for trying button scanning without a scanner).
+    async fn pressed_buttons(&self) -> Result<Option<Vec<String>>> {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        let every = std::env::var("SCANNIX_FAKE_BUTTON").ok().and_then(|v| v.parse::<f32>().ok()).filter(|_| cfg!(debug_assertions));
+        let Some(every) = every.filter(|s| *s >= 2.0) else { return Ok(None) };
+        if self.busy.load(Ordering::SeqCst) {
+            return Ok(Some(Vec::new()));
+        }
+        let t = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32();
+        Ok(Some(if t > every * 0.5 && t % every < 0.6 { vec!["scan".to_string()] } else { Vec::new() }))
+    }
+
     fn notify_stack_flipped(&self) {
         self.flipped.store(true, Ordering::SeqCst);
     }

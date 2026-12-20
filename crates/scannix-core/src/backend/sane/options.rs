@@ -144,6 +144,30 @@ impl<'a> OptionSet<'a> {
         })
     }
 
+    /// Sensors: options set by the scanner itself (its buttons), not by software. Read-only
+    /// booleans and small integers, by name.
+    pub fn sensors(&self) -> Vec<(String, Desc)> {
+        let mut out = Vec::new();
+        for i in 1..self.count().min(MAX_OPTIONS) {
+            let Some(d) = self.raw_desc(i) else { continue };
+            let sensor = d.cap & ffi::CAP_HARD_SELECT != 0 && d.cap & ffi::CAP_SOFT_SELECT == 0 && d.cap & ffi::CAP_INACTIVE == 0;
+            if !sensor || !matches!(d.kind, ffi::TYPE_BOOL | ffi::TYPE_INT) || d.size != WORD {
+                continue;
+            }
+            let name = ffi::cstr(d.name);
+            if name.is_empty() || name.len() > 64 {
+                continue;
+            }
+            if let Some(desc) = self.find(&name) {
+                out.push((name, desc));
+            }
+            if out.len() >= 32 {
+                break;
+            }
+        }
+        out
+    }
+
     pub fn get_num(&self, d: &Desc) -> Result<f64> {
         if !d.is_number() {
             return Err(Error::Unsupported("option is not a single number".into()));

@@ -105,13 +105,13 @@ pub async fn list_scanners(state: State<'_, AppState>) -> CmdResult<Vec<ScannerI
 
 #[tauri::command]
 pub async fn scanner_capabilities(state: State<'_, AppState>, scanner_id: String) -> CmdResult<ScannerCapabilities> {
-    let dev = state.registry.open(&scanner_id).await.map_err(msg)?;
+    let dev = state.device(&scanner_id).await.map_err(msg)?;
     dev.capabilities().await.map_err(msg)
 }
 
 #[tauri::command]
 pub async fn scanner_status(state: State<'_, AppState>, scanner_id: String) -> CmdResult<ScannerStatus> {
-    let dev = state.registry.open(&scanner_id).await.map_err(msg)?;
+    let dev = state.device(&scanner_id).await.map_err(msg)?;
     Ok(dev.status().await.unwrap_or(ScannerStatus::Offline))
 }
 
@@ -146,7 +146,7 @@ pub async fn preview_scan(
 ) -> CmdResult<Option<Preview>> {
     let cancel = state.begin_job()?;
     let r = async {
-        let dev = state.registry.open(&scanner_id).await?;
+        let dev = state.device(&scanner_id).await?;
         scan::preview(&state.ctx.store, dev, &settings, cancel, emitter(on_event)).await
     }
     .await;
@@ -216,7 +216,7 @@ pub async fn start_scan(
     let result = async {
         *state.pending.lock().await = None;
         *state.discarded.lock().await = None;
-        let device = state.registry.open(&request.scanner_id).await?;
+        let device = state.device(&request.scanner_id).await?;
         let out = scan::run_scan(&state.ctx, device, request, cancel, emitter(on_event)).await;
         if let Ok(ScanOutcome::AwaitingFlip(p)) = &out {
             *state.pending.lock().await = Some(p.clone());
@@ -245,7 +245,7 @@ pub async fn continue_manual_duplex(
     let cancel = state.begin_job()?;
     let before = record_scan_start(&state).await;
     let result = async {
-        let device = state.registry.open(&pending.request.scanner_id).await?;
+        let device = state.device(&pending.request.scanner_id).await?;
         scan::continue_manual_duplex(&state.ctx, device, pending, cancel, emitter(on_event)).await
     }
     .await;
@@ -707,7 +707,8 @@ pub async fn start_export(state: State<'_, AppState>, request: ExportRequest, ch
     };
     let session = state.ctx.session.lock().await.clone();
     let store = state.ctx.store.clone();
-    let result = tokio::task::spawn_blocking(move || export::run(&store, &session, &request, &token, &|e| { let _ = channel.send(e); }))
+    let library = state.library.clone();
+    let result = tokio::task::spawn_blocking(move || export::run(&store, &session, &request, &token, &|e| { let _ = channel.send(e); }, Some(&library)))
         .await
         .map_err(|e| e.to_string());
     *state.export.lock().unwrap() = None;
@@ -719,4 +720,54 @@ pub fn cancel_export(state: State<'_, AppState>) {
     if let Some(t) = state.export.lock().unwrap().as_ref() {
         t.cancel();
     }
+}
+
+// ── Library (0.9) ───────────────────────────────────────────────────────────────────────────────
+
+/// Exported files matching `query` (every word) and `kind`, newest first. Files that were moved
+/// or deleted leave the library here.
+#[tauri::command]
+pub async fn library_list(state: State<'_, AppState>, query: String, kind: Option<String>) -> CmdResult<Vec<scannix_core::library::LibraryEntry>> {
+    let lib = state.library.clone();
+    blocking(move || lib.list(&query, kind.as_deref())).await
+}
+
+fn library_path(state: &AppState, id: uuid::Uuid) -> CmdResult<String> {
+    let e = state.library.get(id).ok_or("That file isn't in the library any more.")?;
+    if !std::path::Path::new(&e.path).is_file() {
+        return Err("The file was moved or deleted.".into());
+    }
+    Ok(e.path)
+}
+
+/// Open an exported file in its usual app. Only files the library recorded can be opened.
+#[tauri::command]
+pub fn library_open(app: tauri::AppHandle, state: State<'_, AppState>, id: uuid::Uuid) -> CmdResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = library_path(&state, id)?;
+    app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Show an exported file in the file manager.
+#[tauri::command]
+pub fn library_reveal(app: tauri::AppHandle, state: State<'_, AppState>, id: uuid::Uuid) -> CmdResult<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let path = library_path(&state, id)?;
+    app.opener().reveal_item_in_dir(path).map_err(|e| e.to_string())
+}
+
+/// Take a file out of the library; the file itself stays where it is.
+#[tauri::command]
+pub async fn library_forget(state: State<'_, AppState>, id: uuid::Uuid) -> CmdResult<()> {
+    let lib = state.library.clone();
+    blocking(move || lib.forget(id)).await
+}
+
+// ── Scanner buttons (0.9) ───────────────────────────────────────────────────────────────────────
+
+/// Listen to a scanner's buttons while Scannix is open (`None` stops). A press arrives as a
+/// `scanner-button` event.
+#[tauri::command]
+pub async fn watch_buttons(app: tauri::AppHandle, scanner_id: Option<String>) -> crate::buttons::ButtonSupport {
+    crate::buttons::watch(&app, scanner_id).await
 }

@@ -28,6 +28,7 @@ pub const TYPE_STRING: i32 = 3;
 pub const UNIT_MM: i32 = 3;
 
 pub const CAP_SOFT_SELECT: i32 = 1;
+pub const CAP_HARD_SELECT: i32 = 1 << 1;
 pub const CAP_INACTIVE: i32 = 1 << 5;
 
 pub const CONSTRAINT_RANGE: i32 = 1;

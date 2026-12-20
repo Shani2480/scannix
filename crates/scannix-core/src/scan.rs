@@ -358,7 +358,7 @@ impl DuplicateFinder {
     /// repeat too: many letters carry the same small print on every back.
     fn check(&mut self, id: PageId, side: Side, print: Option<Fingerprint>) -> Option<PageId> {
         let print = print?;
-        let found = match side {
+        match side {
             Side::Back => {
                 let hit = if self.last_front_was_duplicate { self.backs.iter().find(|(_, f)| same_page(f, &print)).map(|(i, _)| *i) } else { None };
                 self.backs.push((id, print));
@@ -370,8 +370,7 @@ impl DuplicateFinder {
                 self.fronts.push((id, print));
                 hit
             }
-        };
-        found
+        }
     }
 }
 

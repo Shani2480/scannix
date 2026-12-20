@@ -27,7 +27,9 @@ debug builds with `SCANNIX_DEMO`).
 ## Assets
 - A1 The user's account: code execution as the user, reading or writing their files.
 - A2 The scanned documents (often tax, identity, medical papers) in `~/.cache/scannix/sessions`
-  and in exports: confidentiality and integrity.
+  and in exports: confidentiality and integrity. Since 0.9 also the library index
+  (`~/.local/share/<app id>/library`: paths, recognised text, sender, thumbnails of exports).
+  Blacked-out areas (0.8) must never reach an export's pixels or text layer.
 - A3 The user's existing files: an export must never overwrite or write outside the chosen folder.
 - A4 The update path: only signed releases may be installed.
 - A5 App availability while scanning (a hostile device should not crash or hang the app forever).
@@ -89,6 +91,8 @@ debug builds with `SCANNIX_DEMO`).
   - I4 OCR language codes are alphanumeric / `_` joined by `+` before reaching Tesseract. Enforced: `src-tauri/src/commands.rs` `recognise_text`; `crates/scannix-core/src/export/mod.rs` `run`.
   - I5 Tesseract is started without a shell, with the image in a private temp dir. Enforced: `crates/scannix-core/src/imaging/ocr.rs` `run`.
   - I6 The opener may only open `https://github.com/Shani2480/scannix/*` URLs and reveal files. Enforced: `src-tauri/capabilities/default.json`.
+  - I21 Library open / show in folder take a library id, never a path: only files Scannix itself exported (and still on disk) can be opened. Enforced: `src-tauri/src/commands.rs` `library_path`.
+  - I22 Scanner buttons are read only from the scanner the user chose, only while the setting is on, never during a scan, and not at all while scanbd runs. Enforced: `src-tauri/src/buttons.rs` `watch`; `crates/scannix-core/src/backend/sane/mod.rs` `pressed_buttons`.
 - sinks: process spawn (tesseract), file writes (export, sessions), HTTP to scanner addresses.
 
 ### S4 Page image protocol
@@ -96,7 +100,7 @@ debug builds with `SCANNIX_DEMO`).
 - reached by: the webview
 - input: `scannix://localhost/<page-id>/<rendition>` paths
 - invariants:
-  - I7 Only pages of the open session (UUID-parsed ids) and the preview file are served. Enforced: `src-tauri/src/images.rs` `serve`.
+  - I7 Only pages of the open session (UUID-parsed ids), the preview file and thumbnails of library entries (UUID-parsed, known to the library) are served. Enforced: `src-tauri/src/images.rs` `serve`; `crates/scannix-core/src/library.rs` `thumb`.
 - sinks: file reads under the sessions folder.
 
 ### S5 Imaging, sessions and export
@@ -107,6 +111,7 @@ debug builds with `SCANNIX_DEMO`).
   - I8 Export file names are sanitised (no `/ \ : * ? " < > |`, no control characters, no leading dots, length ≤ 120). Enforced: `crates/scannix-core/src/export/template.rs` `sanitize`.
   - I9 Export never overwrites an existing file or follows a link: each file is created with `create_new`. Enforced: `crates/scannix-core/src/export/mod.rs` `unique_path`.
   - I10 Export requires an absolute folder. Enforced: `crates/scannix-core/src/export/mod.rs` `run`.
+  - I23 Black boxes are painted after every tone and clean-up step, words under them are left out of the PDF text layer and the stored text, and they follow later tilt/crop changes by growing, never shrinking. Enforced: `crates/scannix-core/src/imaging/edit.rs` `apply_edits`; `crates/scannix-core/src/redact.rs` `uncovered`, `refit`; `crates/scannix-core/src/session.rs` `set_edits`.
 - sinks: file writes in the export folder and sessions folder; image allocation by scanner-given sizes.
 
 ### S6 Updates and release
