@@ -72,7 +72,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ Tests: eSCL XML fixtures (made up), a fake eSCL server over HTTP (also
   `cargo run -p scannix-core --example fake_escl`), SANE against SANE's `test` driver, dedup,
   decoding; demo runs never touch real devices
-- ⏸ WSD (WS-Scan) discovery
+- ✅ WS-Scan, for the network scanner's Scan button only (0.9.1); scanning itself stays on eSCL
 
 ## Phase 3: studio UI (v0.3.0)
 
@@ -106,7 +106,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ Editable cyan frames with angle badges, Split in place or a group per kind (undoable)
 - ✅ Edits pipeline: tilt, crop, brightness/contrast/midtones, Clean paper; before/after; rulers; Space+drag pan
 - ✅ Tesseract OCR ("Read text", copy), Settings cards for clean-up and text language; v0.4.0
-- ⏸ `ort` feature gate + model manager: no model yet earns its size; the setting exists, nothing downloads
+- ✅ `ort` feature gate + model manager: photo restore models (0.11.0, see Phase 6)
 - ✅ Critique pass on the Page panel and overlays (split gets a canvas action bar); README screenshots
 
 ## Phase 5: export and packaging
@@ -120,7 +120,7 @@ Legend: ✅ done · 🔄 in progress · ⬜ next · ⏸ later
 - ✅ Tested against a real network scanner over Wi-Fi: discovery, a flatbed scan, finding two photos; fixes in v0.5.2 (slow first mDNS answer, black-and-white photos, frames over the glass edge)
 - ✅ Items on the preview: the preview marks each item it finds; pick some and "Scan these" scans only the area around them, then finds them again on the sharp scan for the split review (number keys pick, Enter scans); v0.6.0
 - ✅ v0.6.0 published on GitHub (AppImage, .deb, .rpm, signed update metadata); pre-release security review of the change: no findings
-- ⬜ Mobile and tablet layouts; Windows / macOS backends (WIA, ImageCapture)
+- ⬜ Mobile and tablet layouts; Windows / macOS backends (WIA, ImageCapture): see “Next steps”
 
 ## Phase 6: restore, redact, library (settled 2026-12-20)
 
@@ -147,9 +147,25 @@ Then the tablet mockup (design only), then macOS and Windows.
 - ✅ AI add-on (v0.11.0): Microsoft's crack detector converted to ONNX (checkpoint verified byte-for-byte against the official release; float16 weights, 75 MB) and MI-GAN pipeline (28 MB), published as the `models-v1` prerelease (not "latest"); downloaded on opt-in, SHA-256 pinned and re-checked on load; ONNX Runtime (ort, static, telemetry off) on the CPU; detection at 256 px, crack-sized marks filled by MI-GAN in 512 px tiles on a ≤1280 px copy (specks keep the smooth fill), with detection and tile caches; Use AI switch per photo; Settings card with progress / Remove; setup Extras wording; credits in About
 - ✅ Offered in setup (Extras) and Settings; hint; Places365 training-data note in About
 
-### After
-- ⬜ Tablet mockup (landscape and portrait, touch-sized), design only
-- ⬜ macOS and Windows builds (GPU via Core ML / DirectML there)
+## Next steps (in this order)
+
+1. ⬜ **Release 0.11.0** (0.7.0–0.11.0 are pushed to `main`, not released; the latest release is 0.6.0)
+   - `security-audit` diff review of v0.6.0..HEAD, focus on the new surfaces: WS-Scan listener (S8), model download and loading (S10), library (I21), black-out (I23), scanner buttons (I22)
+   - Privacy check of the diff and of the release notes
+   - Tag `v0.11.0` and push the tag (the release workflow builds AppImage, .deb, .rpm and signed update metadata), check the draft, publish it
+   - Check that 0.6.0 offers the update in the app and installs it
+2. ⬜ **Try on real hardware and photos**
+   - AI photo restore on a real old photo (download from the `models-v1` release, Use AI, export)
+   - Dust & scratches on a real scanned photo (classic and AI)
+   - Scan button on a USB scanner (SANE sensors) and on the Wi-Fi scanner (WS-Scan; needs `sudo ufw allow from <scanner address>`)
+   - Black out and smart names on real letters (Dutch OCR)
+3. ⬜ **Tablet mockup** (landscape and portrait, touch-sized), design only
+4. ⬜ **macOS and Windows builds** (scanner backends ImageCapture / WIA; GPU for photo restore via Core ML / DirectML)
+
+Smaller items:
+- ⬜ Delete the old 0.5.1 / 0.5.2 draft releases on GitHub
+- ⏸ Ship ONNX Runtime with the model download instead of inside the app (AppImage grew from 87 to 128 MB for everyone); trade-off: loading a downloaded library
+- ⏸ WS-Scan CreateScanJob / RetrieveImage, only if a scanner waits for the computer to fetch the scan
 
 ## Known limits
 
